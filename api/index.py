@@ -298,14 +298,23 @@ def _refresh_campaigns(data, req, _time):
 
                 # Get lead counts by status — contacted vs queued
                 lead_counts = {}
+                got_all = True
                 for sk in ("COMPLETED", "INPROGRESS", "STARTED"):
                     lr = req.get(f"{SMARTLEAD_API}/campaigns/{cid}/leads",
                                  params={"api_key": SMARTLEAD_KEY, "limit": 1, "offset": 0, "status": sk}, timeout=10)
                     if lr.status_code == 429:
-                        _time.sleep(5)
+                        _time.sleep(8)
                         lr = req.get(f"{SMARTLEAD_API}/campaigns/{cid}/leads",
                                      params={"api_key": SMARTLEAD_KEY, "limit": 1, "offset": 0, "status": sk}, timeout=10)
-                    lead_counts[sk] = int(lr.json().get("total_leads", 0)) if lr.status_code == 200 else 0
+                    if lr.status_code == 200:
+                        lead_counts[sk] = int(lr.json().get("total_leads", 0))
+                    else:
+                        got_all = False
+                        break
+
+                if not got_all:
+                    _time.sleep(3)
+                    continue
 
                 contacted = lead_counts["COMPLETED"] + lead_counts["INPROGRESS"]
                 active_leads = contacted + lead_counts["STARTED"]
