@@ -290,34 +290,13 @@ def _refresh_campaigns(data, req, _time):
             for em in acct_emails:
                 email_to_camps.setdefault(em, []).append(camp_info)
 
-            # Fetch campaign analytics + lead counts for progress bar
+            # Fetch campaign analytics — matches SmartLead's own completion: sent / total
             cr = req.get(f"{SMARTLEAD_API}/campaigns/{cid}/analytics?api_key={SMARTLEAD_KEY}", timeout=10)
             if cr.status_code == 200:
                 ad = cr.json()
                 sent_count = int(ad.get("sent_count", 0))
-
-                # Get lead counts by status — contacted vs queued
-                lead_counts = {}
-                got_all = True
-                for sk in ("COMPLETED", "INPROGRESS", "STARTED"):
-                    lr = req.get(f"{SMARTLEAD_API}/campaigns/{cid}/leads",
-                                 params={"api_key": SMARTLEAD_KEY, "limit": 1, "offset": 0, "status": sk}, timeout=10)
-                    if lr.status_code == 429:
-                        _time.sleep(8)
-                        lr = req.get(f"{SMARTLEAD_API}/campaigns/{cid}/leads",
-                                     params={"api_key": SMARTLEAD_KEY, "limit": 1, "offset": 0, "status": sk}, timeout=10)
-                    if lr.status_code == 200:
-                        lead_counts[sk] = int(lr.json().get("total_leads", 0))
-                    else:
-                        got_all = False
-                        break
-
-                if not got_all:
-                    _time.sleep(3)
-                    continue
-
-                contacted = lead_counts["COMPLETED"] + lead_counts["INPROGRESS"]
-                active_leads = contacted + lead_counts["STARTED"]
+                total_count = int(ad.get("total_count", 0))
+                unique_sent = int(ad.get("unique_sent_count", 0))
                 stat = {
                     "id": cid, "name": camp["name"], "status": "ACTIVE",
                     "accounts": len(acct_emails),
@@ -325,9 +304,9 @@ def _refresh_campaigns(data, req, _time):
                     "total_opened": int(ad.get("unique_open_count", 0)),
                     "total_replied": int(ad.get("reply_count", 0)),
                     "total_bounced": int(ad.get("bounce_count", 0)),
-                    "total_leads": active_leads,
-                    "completed": contacted,
-                    "remaining": lead_counts["STARTED"],
+                    "total_leads": total_count,
+                    "completed": sent_count,
+                    "remaining": total_count - unique_sent,
                 }
                 stats_updates[cid] = stat
         except Exception:
