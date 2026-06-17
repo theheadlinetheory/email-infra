@@ -716,6 +716,50 @@ def assign_generic_to_client():
         verified = len(set(account_ids) & verified_ids)
         missing = [aid for aid in account_ids if aid not in verified_ids]
 
+        # ── Zapmail forwarding domain update ──
+        forwarding_domain = body.get("forwarding_domain", "").strip()
+        forwarding_result = {"updated": False}
+        if forwarding_domain:
+            try:
+                fwd_url = forwarding_domain if forwarding_domain.startswith("http") else f"https://{forwarding_domain}"
+                zm_key = os.environ.get("ZAPMAIL_API_KEY", "").strip()
+                if zm_key:
+                    zm_hdrs = {"Content-Type": "application/json", "x-auth-zapmail": zm_key, "x-service-provider": "GOOGLE"}
+                    # Extract domains from cached account_details (avoids N individual API calls)
+                    acct_domains = set()
+                    cache_data, _ = store.cache_get("overview_v2")
+                    if cache_data:
+                        for section in ["generic_groups", "acquisition_groups"]:
+                            for g in (cache_data.get(section) or []):
+                                if g.get("name") == group_name:
+                                    for a in (g.get("account_details") or []):
+                                        email = a.get("email", "")
+                                        if "@" in email:
+                                            acct_domains.add(email.split("@")[-1])
+                    if acct_domains:
+                        all_zm_domains = []
+                        page = 1
+                        while True:
+                            zr = _req.get(f"https://api.zapmail.ai/api/v2/domains?page={page}",
+                                          headers=zm_hdrs, timeout=30)
+                            zdata = zr.json() if zr.status_code == 200 else {}
+                            domains_page = zdata.get("data", {}).get("domains", [])
+                            all_zm_domains.extend(domains_page)
+                            if page >= zdata.get("data", {}).get("totalPages", 1):
+                                break
+                            page += 1
+                        zm_domain_ids = [d["id"] for d in all_zm_domains if d.get("domain") in acct_domains]
+                        if zm_domain_ids:
+                            fr = _req.post("https://api.zapmail.ai/api/v2/domains/forwarding",
+                                           headers=zm_hdrs,
+                                           json={"domainIds": zm_domain_ids, "forwardTo": fwd_url},
+                                           timeout=30)
+                            forwarding_result = {"updated": fr.status_code == 200,
+                                                 "domains": len(zm_domain_ids),
+                                                 "forward_to": fwd_url}
+            except Exception as fwd_err:
+                forwarding_result = {"updated": False, "error": str(fwd_err)}
+
         data_cache, _ = store.cache_get("overview_v2")
         if data_cache:
             generic_groups = data_cache.get("generic_groups", [])
@@ -765,6 +809,76 @@ def assign_generic_to_client():
             "new_tag": new_tag_name,
             "missing": len(missing),
             "errors": tag_errors[:5] if tag_errors else [],
+            "forwarding": forwarding_result,
+        }))
+    except Exception as e:
+        import traceback
+        return _cors(jsonify({"error": str(e), "trace": traceback.format_exc()})), 500
+
+
+@app.route("/api/update-forwarding", methods=["POST", "OPTIONS"])
+def update_forwarding():
+    """Update Zapmail forwarding domain for a specific client's domains."""
+    if request.method == "OPTIONS":
+        return _cors(make_response("", 200))
+    if not _check_auth():
+        return _cors(jsonify({"error": "Unauthorized"})), 401
+    try:
+        import db as store
+        import requests as _req
+        body = request.get_json(silent=True) or {}
+        client_name = body.get("client_name", "").strip()
+        forwarding_domain = body.get("forwarding_domain", "").strip()
+        if not client_name or not forwarding_domain:
+            return _cors(jsonify({"error": "client_name and forwarding_domain required"})), 400
+        fwd_url = forwarding_domain if forwarding_domain.startswith("http") else f"https://{forwarding_domain}"
+        zm_key = os.environ.get("ZAPMAIL_API_KEY", "").strip()
+        if not zm_key:
+            return _cors(jsonify({"error": "ZAPMAIL_API_KEY not configured"})), 500
+        zm_hdrs = {"Content-Type": "application/json", "x-auth-zapmail": zm_key, "x-service-provider": "GOOGLE"}
+        # Get all account emails for this client from cache
+        acct_domains = set()
+        data, _ = store.cache_get("overview_v2")
+        if data:
+            for c in (data.get("clients") or []):
+                if c.get("name", "").lower().strip() == client_name.lower().strip():
+                    for grp_key in ("group_a", "group_b"):
+                        grp = c.get(grp_key)
+                        if grp:
+                            for a in (grp.get("account_details") or []):
+                                email = a.get("email", "")
+                                if "@" in email:
+                                    acct_domains.add(email.split("@")[-1])
+                    for a in (c.get("account_details") or []):
+                        email = a.get("email", "")
+                        if "@" in email:
+                            acct_domains.add(email.split("@")[-1])
+        if not acct_domains:
+            return _cors(jsonify({"error": f"No domains found for client '{client_name}'"})), 404
+        # Look up Zapmail domain IDs
+        all_zm_domains = []
+        page = 1
+        while True:
+            zr = _req.get(f"https://api.zapmail.ai/api/v2/domains?page={page}",
+                          headers=zm_hdrs, timeout=30)
+            zdata = zr.json() if zr.status_code == 200 else {}
+            domains_page = zdata.get("data", {}).get("domains", [])
+            all_zm_domains.extend(domains_page)
+            if page >= zdata.get("data", {}).get("totalPages", 1):
+                break
+            page += 1
+        zm_domain_ids = [d["id"] for d in all_zm_domains if d.get("domain") in acct_domains]
+        if not zm_domain_ids:
+            return _cors(jsonify({"error": f"No Zapmail domains found matching: {sorted(acct_domains)}"})), 404
+        fr = _req.post("https://api.zapmail.ai/api/v2/domains/forwarding",
+                       headers=zm_hdrs,
+                       json={"domainIds": zm_domain_ids, "forwardTo": fwd_url},
+                       timeout=30)
+        return _cors(jsonify({
+            "ok": fr.status_code == 200,
+            "domains_updated": len(zm_domain_ids),
+            "domain_names": sorted(acct_domains),
+            "forward_to": fwd_url,
         }))
     except Exception as e:
         import traceback

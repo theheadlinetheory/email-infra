@@ -3635,6 +3635,10 @@ function renderModal() {
         html += '<option value="A">Group A</option><option value="B">Group B</option></select>';
         html += '<button onclick="_assignGenericToClient()" id="assign-client-btn" style="padding:8px 16px;font-size:13px;border-radius:6px;border:none;background:#22c55e;color:#fff;font-weight:600;cursor:pointer;">Assign</button>';
         html += '</div>';
+        html += '<div style="margin-top:8px;display:flex;align-items:center;gap:8px;">';
+        html += '<input id="assign-forwarding-domain" type="text" placeholder="Client website (e.g. clientsite.com)" style="padding:8px 12px;font-size:13px;border-radius:6px;border:1px solid #334155;background:#0f1117;color:#e2e8f0;width:320px;" />';
+        html += '<span style="font-size:11px;color:#64748b;">Forwarding domain for Zapmail</span>';
+        html += '</div>';
         html += '<div id="assign-client-status" style="margin-top:8px;font-size:12px;color:#64748b;"></div>';
         html += '</div>';
     }
@@ -3701,19 +3705,21 @@ function _swapClientGroup(clientName) {
 function _assignGenericToClient() {
     var clientName = (document.getElementById('assign-client-name').value || '').trim();
     var ab = document.getElementById('assign-client-ab').value;
+    var forwardingDomain = (document.getElementById('assign-forwarding-domain').value || '').trim();
     var groupName = getModalInfo().name;
     var statusEl = document.getElementById('assign-client-status');
     var btn = document.getElementById('assign-client-btn');
     if (!clientName) { statusEl.innerHTML = '<span style="color:#ef4444;">Enter a client name</span>'; return; }
+    if (!forwardingDomain) { statusEl.innerHTML = '<span style="color:#ef4444;">Enter the client\'s forwarding domain (website URL)</span>'; return; }
     var tagName = clientName + ' ' + ab;
-    if (!confirm('This will re-tag all accounts in "' + groupName + '" to "' + tagName + '".\n\nThis cannot be undone. Continue?')) return;
+    if (!confirm('This will re-tag all accounts in "' + groupName + '" to "' + tagName + '" and set forwarding to ' + forwardingDomain + '.\n\nThis cannot be undone. Continue?')) return;
     btn.disabled = true;
     btn.textContent = 'Assigning...';
-    statusEl.innerHTML = '<span style="color:#3b82f6;">Re-tagging accounts — this may take a minute...</span>';
+    statusEl.innerHTML = '<span style="color:#3b82f6;">Re-tagging accounts and setting forwarding — this may take a minute...</span>';
     fetch('/api/assign-generic-to-client' + _authQs(), {
         method: 'POST',
         headers: Object.assign({ 'Content-Type': 'application/json' }, _authHeaders()),
-        body: JSON.stringify({ group_name: groupName, client_name: clientName, ab: ab })
+        body: JSON.stringify({ group_name: groupName, client_name: clientName, ab: ab, forwarding_domain: forwardingDomain })
     }).then(function(r) { return r.json(); }).then(function(res) {
         btn.disabled = false;
         btn.textContent = 'Assign';
@@ -3724,6 +3730,11 @@ function _assignGenericToClient() {
         var vColor = res.verified === res.total ? '#22c55e' : '#f59e0b';
         var vMsg = 'Verified: ' + res.verified + '/' + res.total + ' accounts confirmed as "' + esc(res.new_tag) + '"';
         if (res.missing > 0) vMsg += ' (' + res.missing + ' failed — retry or check SmartLead)';
+        if (res.forwarding && res.forwarding.updated) {
+            vMsg += '<br>Forwarding: ' + res.forwarding.domains + ' domains → ' + esc(res.forwarding.forward_to);
+        } else if (res.forwarding && res.forwarding.error) {
+            vMsg += '<br><span style="color:#ef4444;">Forwarding error: ' + esc(res.forwarding.error) + '</span>';
+        }
         statusEl.innerHTML = '<span style="color:' + vColor + ';">' + vMsg + '</span>';
         setTimeout(async function() {
             closeModal();
