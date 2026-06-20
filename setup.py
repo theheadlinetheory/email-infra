@@ -35,6 +35,18 @@ try:
 except ImportError:
     sheets = None
 
+from clients.smartlead import (
+    RateLimiter as _RateLimiter,
+    sl_url, sl_create_email_account, sl_set_warmup, sl_internal_headers,
+    sl_gql, sl_get_all_tags, sl_create_tag, sl_pick_unique_color,
+    sl_find_or_create_tag, sl_dedup_check, sl_tag_account, sl_tag_accounts_bulk,
+    sl_list_accounts, sl_get_account, sl_update_account, sl_verify_warmup,
+    sl_rest_limiter as _sl_rest_limiter, sl_gql_limiter as _sl_gql_limiter,
+    TAG_COLOR_PALETTE,
+    SMARTLEAD_API, SMARTLEAD_KEY, SMARTLEAD_INTERNAL_API, SMARTLEAD_GQL, SMARTLEAD_JWT,
+    _api_retry,
+)
+
 # ─── CONFIG ───
 
 SCRIPT_DIR = Path(__file__).parent
@@ -55,11 +67,7 @@ ENV = load_env()
 # API Config
 ZAPMAIL_API = "https://api.zapmail.ai/api"
 ZAPMAIL_KEY = ENV.get("ZAPMAIL_API_KEY", "") or os.environ.get("ZAPMAIL_API_KEY", "")
-SMARTLEAD_API = "https://server.smartlead.ai/api/v1"
-SMARTLEAD_KEY = ENV.get("SMARTLEAD_API_KEY", "") or os.environ.get("SMARTLEAD_API_KEY", "")
-SMARTLEAD_INTERNAL_API = "https://server.smartlead.ai/api"
-SMARTLEAD_GQL = ENV.get("SMARTLEAD_GQL", "") or os.environ.get("SMARTLEAD_GQL", "https://fe-gql.smartlead.ai/v1/graphql")
-SMARTLEAD_JWT = ENV.get("SMARTLEAD_JWT", "") or os.environ.get("SMARTLEAD_JWT", "")
+# SmartLead constants are imported from clients.smartlead above
 
 # Domain Registrars
 PORKBUN_API = "https://api.porkbun.com/api/json/v3"
@@ -338,43 +346,6 @@ def zm_headers(workspace_key=None):
     h["x-service-provider"] = "GOOGLE"
     return h
 
-class _RateLimiter:
-    """Sliding-window rate limiter. Tracks timestamps and sleeps proactively to stay under the limit."""
-    def __init__(self, max_requests, window_seconds):
-        self.max_requests = max_requests
-        self.window = window_seconds
-        self.timestamps = []
-
-    def wait(self):
-        now = time.time()
-        cutoff = now - self.window
-        self.timestamps = [t for t in self.timestamps if t > cutoff]
-        if len(self.timestamps) >= self.max_requests:
-            sleep_until = self.timestamps[0] + self.window
-            delay = sleep_until - now + 0.1
-            if delay > 0:
-                log(f"  Rate limiter: pacing {delay:.1f}s to stay under {self.max_requests}/{self.window}s", "INFO")
-                time.sleep(delay)
-        self.timestamps.append(time.time())
-
-_sl_rest_limiter = _RateLimiter(max_requests=180, window_seconds=60)
-_sl_gql_limiter = _RateLimiter(max_requests=300, window_seconds=60)
-
-def _api_retry(fn, max_retries=3, backoff=10):
-    """Retry wrapper for API calls — handles timeouts and transient failures."""
-    for attempt in range(1, max_retries + 1):
-        try:
-            return fn()
-        except (requests.exceptions.ReadTimeout, requests.exceptions.ConnectionError,
-                requests.exceptions.Timeout, requests.exceptions.JSONDecodeError) as e:
-            if attempt < max_retries:
-                wait = backoff * attempt
-                log(f"  API timeout (attempt {attempt}/{max_retries}), retrying in {wait}s: {e}", "WARN")
-                time.sleep(wait)
-            else:
-                log(f"  API failed after {max_retries} attempts: {e}", "ERROR")
-                raise
-
 def zm_get(path, workspace_key=None):
     def _call():
         r = requests.get(f"{ZAPMAIL_API}{path}", headers=zm_headers(workspace_key), timeout=30)
@@ -540,332 +511,6 @@ def zm_export_mailboxes(apps, mailbox_ids=None, contains=None):
     if contains:
         body["contains"] = contains
     return zm_post("/v2/exports/mailboxes", body)
-
-
-# ─── SMARTLEAD API ───
-
-def sl_url(path):
-    return f"{SMARTLEAD_API}{path}?api_key={SMARTLEAD_KEY}"
-
-def sl_create_email_account(from_name, from_email, username, password,
-                             smtp_host="smtp.gmail.com", smtp_port=465,
-                             imap_host="imap.gmail.com", imap_port=993):
-    _sl_rest_limiter.wait()
-    body = {
-        "from_name": from_name,
-        "from_email": from_email,
-        "user_name": username,
-        "password": password,
-        "smtp_host": smtp_host,
-        "smtp_port": smtp_port,
-        "smtp_port_type": "SSL",
-        "imap_host": imap_host,
-        "imap_port": imap_port,
-        "imap_port_type": "SSL",
-        "type": "SMTP",
-        "max_email_per_day": EMAILS_PER_ACCOUNT_PER_DAY,
-        "warmup_enabled": False
-    }
-    r = requests.post(sl_url("/email-accounts/save"), json=body, timeout=30)
-    return r.json()
-
-def sl_set_warmup(account_id):
-    """Set warmup via internal save-warmup endpoint (full control over all settings)."""
-    def _public_warmup():
-        _sl_rest_limiter.wait()
-        r = requests.post(sl_url(f"/email-accounts/{account_id}/warmup"),
-                          json=GOOGLE_WARMUP, timeout=30)
-        return r.json()
-    result = _api_retry(_public_warmup)
-
-    if SMARTLEAD_JWT:
-        headers = sl_internal_headers()
-        def _get_warmup_key():
-            _sl_rest_limiter.wait()
-            wd = requests.get(
-                f"{SMARTLEAD_INTERNAL_API}/email-account/fetch-warmup-details-by-email-account-id/{account_id}",
-                headers=headers, timeout=30
-            )
-            return wd
-        wd = _api_retry(_get_warmup_key)
-        warmup_key = ""
-        if wd.status_code == 200:
-            warmup_key = wd.json().get("message", {}).get("warmup_key_id", "")
-
-        if warmup_key:
-            body = {
-                "emailAccountId": str(account_id),
-                "maxEmailPerDay": 15,
-                "isRampupEnabled": True,
-                "rampupValue": 5,
-                "warmupMinCount": 10,
-                "warmupMaxCount": 15,
-                "replyRate": 40,
-                "dailyReplyLimit": 15,
-                "autoAdjustWarmup": False,
-                "sendWarmupsOnlyOnWeekdays": False,
-                "useCustomDomain": False,
-                "status": "ACTIVE",
-                "warmupKeyId": warmup_key
-            }
-            def _save_warmup():
-                _sl_rest_limiter.wait()
-                return requests.post(
-                    f"{SMARTLEAD_INTERNAL_API}/email-account/save-warmup",
-                    headers=headers, json=body, timeout=30
-                )
-            r2 = _api_retry(_save_warmup)
-            if r2.status_code == 200:
-                result["full_config"] = True
-
-    return result
-
-
-# ─── SMARTLEAD INTERNAL API (tags, requires JWT) ───
-
-def sl_internal_headers():
-    return {
-        "Authorization": f"Bearer {SMARTLEAD_JWT}",
-        "Content-Type": "application/json"
-    }
-
-def sl_gql(query, variables=None):
-    """Execute a GraphQL query against SmartLead's Hasura endpoint."""
-    def _call():
-        _sl_gql_limiter.wait()
-        body = {"query": query}
-        if variables:
-            body["variables"] = variables
-        r = requests.post(SMARTLEAD_GQL, headers=sl_internal_headers(), json=body, timeout=30)
-        return r.json()
-    return _api_retry(_call)
-
-def sl_get_all_tags():
-    """Get all tags from SmartLead via GraphQL. Returns {name: {id, name, color}}."""
-    result = sl_gql("{ tags { id name color } }")
-    tags = result.get("data", {}).get("tags", [])
-    return {t["name"]: t for t in tags}
-
-def sl_create_tag(name, color="#D0FCB1"):
-    """Create a new tag via GraphQL. Returns the tag dict with id."""
-    mutation = """mutation createTag($object: tags_insert_input!) {
-      insert_tags_one(object: $object) { id name color }
-    }"""
-    result = sl_gql(mutation, {"object": {"name": name, "color": color}})
-    return result.get("data", {}).get("insert_tags_one", {})
-
-TAG_COLOR_PALETTE = [
-    "#FF6B6B", "#FF8E72", "#FFA94D", "#FFD43B", "#A9E34B",
-    "#51CF66", "#20C997", "#22B8CF", "#339AF0", "#5C7CFA",
-    "#7950F2", "#BE4BDB", "#E64980", "#F06595", "#CC5DE8",
-    "#845EF7", "#5F3DC4", "#4263EB", "#1C7ED6", "#1098AD",
-    "#0CA678", "#37B24D", "#74B816", "#F59F00", "#F76707",
-    "#E8590C", "#D6336C", "#AE3EC9", "#7048E8", "#4C6EF5",
-    "#15AABF", "#12B886", "#82C91E", "#FAB005", "#FD7E14",
-    "#E03131", "#C2255C", "#9C36B5", "#6741D9", "#3B5BDB",
-    "#1971C2", "#0C8599", "#099268", "#2F9E44", "#66A80F",
-]
-
-def sl_pick_unique_color(existing_tags=None):
-    """Pick a tag color not already used by any existing tag."""
-    if existing_tags is None:
-        existing_tags = sl_get_all_tags()
-    used = {t.get("color", "").upper() for t in existing_tags.values()}
-    for color in TAG_COLOR_PALETTE:
-        if color.upper() not in used:
-            return color
-    # Fallback: generate a random-ish color if palette exhausted
-    import hashlib
-    h = hashlib.md5(str(len(used)).encode()).hexdigest()[:6]
-    return f"#{h}"
-
-def sl_find_or_create_tag(name, color=None, existing_tags=None):
-    """Find an existing tag by name (fuzzy) or create a new one with a unique color. Returns tag ID."""
-    if existing_tags is None:
-        existing_tags = sl_get_all_tags()
-    # Exact match first
-    if name in existing_tags:
-        return existing_tags[name]["id"]
-    # Fuzzy match: case-insensitive contains in either direction
-    name_lower = name.lower().strip()
-    best_match = None
-    for tag_name, tag_data in existing_tags.items():
-        tag_lower = tag_name.lower().strip()
-        if tag_lower == name_lower:
-            return tag_data["id"]
-        if name_lower in tag_lower or tag_lower in name_lower:
-            best_match = (tag_name, tag_data)
-    if best_match:
-        log(f"  Fuzzy matched tag: '{name}' → existing '{best_match[0]}' (ID: {best_match[1]['id']})")
-        return best_match[1]["id"]
-    # No match — create new tag with a unique color
-    if color is None:
-        color = sl_pick_unique_color(existing_tags)
-    tag = sl_create_tag(name, color)
-    tag_id = tag.get("id")
-    if tag_id:
-        log(f"  Created new tag: '{name}' (ID: {tag_id}, color: {color})")
-        existing_tags[name] = {"id": tag_id, "name": name, "color": color}
-    return tag_id
-
-def sl_dedup_check():
-    """Scan for duplicate tags and clients in SmartLead. Logs warnings and auto-deletes
-    unused duplicate clients. Halts the pipeline if duplicate tags are found."""
-    from collections import defaultdict
-
-    # ── Check tags ──
-    all_tags = sl_get_all_tags()
-    tag_by_lower = defaultdict(list)
-    for name, data in all_tags.items():
-        tag_by_lower[name.lower().strip()].append((name, data))
-    # Also check substring overlaps (e.g. "Timesavers" vs "Timesavers Landscaping")
-    tag_names = sorted(all_tags.keys(), key=str.lower)
-    tag_dupes = []
-    for i, n1 in enumerate(tag_names):
-        for n2 in tag_names[i+1:]:
-            l1, l2 = n1.lower().strip(), n2.lower().strip()
-            # Skip date tags (M/D/YY) — these are intentionally similar
-            if "/" in l1 and "/" in l2:
-                continue
-            if l1 == l2 or l1 in l2 or l2 in l1:
-                tag_dupes.append((n1, all_tags[n1]["id"], n2, all_tags[n2]["id"]))
-
-    if tag_dupes:
-        log("DUPLICATE TAGS FOUND — resolve before continuing:", "ERROR")
-        for n1, id1, n2, id2 in tag_dupes:
-            log(f"  '{n1}' (ID: {id1}) <-> '{n2}' (ID: {id2})", "ERROR")
-        sys.exit(1)
-    else:
-        log("Tag dedup check: OK (no duplicates)")
-
-    # ── Check clients ──
-    try:
-        _sl_rest_limiter.wait()
-        sl_clients = requests.get(
-            f"{SMARTLEAD_API}/client?api_key={SMARTLEAD_KEY}", timeout=30
-        ).json()
-    except Exception as e:
-        log(f"Client dedup check skipped — API error: {e}", "WARN")
-        return
-
-    client_by_lower = defaultdict(list)
-    for c in sl_clients:
-        client_by_lower[c["name"].lower().strip()].append(c)
-    # Also check substring overlaps
-    client_dupes = []
-    for i, c1 in enumerate(sl_clients):
-        for c2 in sl_clients[i+1:]:
-            l1, l2 = c1["name"].lower().strip(), c2["name"].lower().strip()
-            if l1 == l2 or l1 in l2 or l2 in l1:
-                client_dupes.append((c1, c2))
-
-    if client_dupes:
-        log("DUPLICATE CLIENTS FOUND — attempting auto-cleanup:", "WARN")
-        # Fetch account usage to determine which to keep
-        all_accounts = []
-        offset = 0
-        while True:
-            batch = sl_list_accounts(offset=offset, limit=100)
-            if isinstance(batch, list):
-                all_accounts.extend(batch)
-                if len(batch) < 100:
-                    break
-                offset += 100
-            else:
-                break
-        from collections import Counter
-        usage = Counter(a.get("client_id") for a in all_accounts if a.get("client_id"))
-
-        for c1, c2 in client_dupes:
-            u1, u2 = usage.get(c1["id"], 0), usage.get(c2["id"], 0)
-            keep, remove = (c1, c2) if u1 >= u2 else (c2, c1)
-            if usage.get(remove["id"], 0) > 0:
-                log(f"  CANNOT auto-delete '{remove['name']}' (ID: {remove['id']}) — {usage[remove['id']]} accounts assigned. Resolve manually.", "ERROR")
-                sys.exit(1)
-            log(f"  Deleting unused duplicate: '{remove['name']}' (ID: {remove['id']}), keeping '{keep['name']}' (ID: {keep['id']}, {u1 if keep == c1 else u2} accounts)")
-            _sl_rest_limiter.wait()
-            r = requests.post(
-                f"{SMARTLEAD_INTERNAL_API}/client/delete",
-                headers=sl_internal_headers(),
-                json={"id": remove["id"]},
-                timeout=30
-            )
-            if r.status_code == 200:
-                log(f"    Deleted successfully")
-            else:
-                log(f"    Delete failed: {r.status_code} {r.text[:200]}", "ERROR")
-                sys.exit(1)
-    else:
-        log("Client dedup check: OK (no duplicates)")
-
-
-def sl_tag_account(account_id, tag_ids, client_id=None):
-    """Apply tags to an email account via the internal save-management-details endpoint."""
-    _sl_rest_limiter.wait()
-    body = {"id": account_id, "tags": tag_ids, "clientId": client_id}
-    r = requests.post(f"{SMARTLEAD_INTERNAL_API}/email-account/save-management-details",
-                      headers=sl_internal_headers(), json=body, timeout=30)
-    return r.json()
-
-def sl_tag_accounts_bulk(account_ids, tag_ids, client_id=None):
-    """Apply the same tags to multiple accounts. Returns (success_count, fail_count)."""
-    success = 0
-    fail = 0
-    for acc_id in account_ids:
-        result = sl_tag_account(acc_id, tag_ids, client_id)
-        if result.get("ok"):
-            success += 1
-        else:
-            fail += 1
-            log(f"  Tag failed for {acc_id}: {result}", "WARN")
-    return success, fail
-
-def sl_list_accounts(offset=0, limit=100):
-    def _call():
-        _sl_rest_limiter.wait()
-        url = f"{SMARTLEAD_API}/email-accounts/?api_key={SMARTLEAD_KEY}&offset={offset}&limit={limit}"
-        r = requests.get(url, timeout=30)
-        return r.json()
-    return _api_retry(_call)
-
-def sl_get_account(account_id):
-    def _call():
-        _sl_rest_limiter.wait()
-        url = f"{SMARTLEAD_API}/email-accounts/{account_id}/?api_key={SMARTLEAD_KEY}"
-        r = requests.get(url, timeout=30)
-        return r.json()
-    return _api_retry(_call)
-
-def sl_update_account(account_id, data):
-    _sl_rest_limiter.wait()
-    r = requests.post(sl_url(f"/email-accounts/{account_id}"), json=data, timeout=30)
-    return r.json()
-
-
-def sl_verify_warmup(account_id):
-    """Verify warmup settings via internal API. Returns (ok, issues_dict)."""
-    if not SMARTLEAD_JWT:
-        return True, {}
-    _sl_rest_limiter.wait()
-    headers = sl_internal_headers()
-    r = requests.get(
-        f"{SMARTLEAD_INTERNAL_API}/email-account/fetch-warmup-details-by-email-account-id/{account_id}",
-        headers=headers, timeout=30
-    )
-    if r.status_code != 200:
-        return False, {"error": f"HTTP {r.status_code}"}
-    data = r.json().get("message", {})
-    checks = {
-        "is_rampup_enabled": data.get("is_rampup_enabled") == True,
-        "rampup_value": data.get("rampup_value") == 5,
-        "daily_reply_limit": data.get("daily_reply_limit") == 15,
-        "reply_rate": data.get("reply_rate") == 40,
-        "status": data.get("status") == "ACTIVE",
-    }
-    issues = {k: data.get(k.replace("is_rampup", "is_rampup").replace("_enabled", "_enabled"))
-              for k, v in checks.items() if not v}
-    all_ok = all(checks.values())
-    return all_ok, issues
 
 
 # ─── ZAPMAIL HELPERS ───
