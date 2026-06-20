@@ -3,7 +3,6 @@
 Runs as background threads in the dashboard. State persists to the
 setup_pipelines Supabase table so pipelines survive server restarts.
 """
-import json
 import os
 import threading
 import time
@@ -14,7 +13,7 @@ load_dotenv(os.path.join(os.path.dirname(__file__), ".env"))
 
 import db as store
 from clients.smartlead import (
-    sl_list_accounts, sl_get_all_tags, sl_find_or_create_tag, sl_tag_accounts_bulk,
+    sl_list_accounts, sl_tag_accounts_bulk,
     SMARTLEAD_API, SMARTLEAD_KEY,
 )
 from clients.zapmail import (

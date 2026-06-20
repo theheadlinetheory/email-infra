@@ -7,79 +7,47 @@ Works both locally (reads .env file) and hosted (reads environment variables).
 import warnings
 warnings.filterwarnings("ignore")
 
-import gc
 import json
 import os
-import re
 import sys
 import time
 import requests
 from http.server import HTTPServer, BaseHTTPRequestHandler
 from socketserver import ThreadingMixIn
 from urllib.parse import urlparse, parse_qs
-from datetime import datetime, timedelta, timezone
+from datetime import datetime
 from pathlib import Path
 import threading
-from concurrent.futures import ThreadPoolExecutor
 
 # Limit concurrent heavy API calls to prevent OOM on 512MB Render
 _api_lock = threading.Lock()
-from pipeline import (
-    create_pipeline, load_pipeline, load_all_pipelines,
-    run_pipeline_steps, save_pipeline, start_monitor_thread,
-)
-from zapmail_ops import (
-    zm_get_wallet_balance, zm_get_domain_health,
-    zm_get_subscriptions, zm_get_subscription_mailboxes,
-    zm_get_placement_results, zm_get_placement_eligible_mailboxes,
-    zm_run_placement_test, zm_get_placement_credits,
-)
-from sheets import get_available_domains, get_acquisition_domains, get_all_master_domains, write_range, setup_client_tab, get_service as get_sheets_service, SHEET_ID, MASTER_TAB
+from pipeline import start_monitor_thread
 from clients.smartlead import (
-    RateLimiter, sl_rest_limiter as _sl_rate,
-    sl_get_all_tags, sl_find_or_create_tag, sl_tag_account, sl_gql,
+    sl_rest_limiter as _sl_rate, sl_gql,
     sl_internal_headers, sl_list_accounts_safe as sl_list_accounts,
-    SMARTLEAD_API, SMARTLEAD_KEY, SMARTLEAD_INTERNAL_API, SMARTLEAD_JWT,
+    SMARTLEAD_API, SMARTLEAD_KEY, SMARTLEAD_INTERNAL_API,
 )
-from clients.zapmail import (
-    zm_headers, zm_list_domains,
-    zm_list_domain_tags, zm_create_domain_tag, zm_assign_domain_tag, zm_set_forwarding,
-)
+from clients.zapmail import zm_headers
 from clients.registrars import (
-    Spaceship,
     list_domains as registrar_list_domains,
     set_auto_renew as registrar_set_auto_renew,
-    PORKBUN_API, PORKBUN_KEY, PORKBUN_SECRET,
-    SPACESHIP_API, SPACESHIP_KEY, SPACESHIP_SECRET,
 )
-from setup import calculate_infra, find_existing_config
 import db as store
-from tag_utils import (
-    parse_group_tag, get_group_tag_from_account, build_client_group_tag,
-    build_acquisition_tag, build_generic_tag, group_accounts_by_tag,
-    ZAPMAIL_TAG_ID,
-)
+from tag_utils import group_accounts_by_tag
 import inbox_history
 import marsha
 import pipeline_engine
-from health import (
-    parse_rate, calculate_health_score, group_accounts_by_domain,
-    get_health_metrics, get_warmup_start_dates,
-)
 from cache import (
     configure_sync, start_sync_thread, invalidate_cache,
 )
 from routes.overview import (
-    _CLIENT_NAME_ALIASES, _normalize_client_name,
-    get_crm_client_names, is_crm_client,
     _compute_overview, _compute_client_accounts, _check_inbox_group_drift,
     api_overview, api_client_accounts, api_unassigned,
     api_debug_supabase, api_untagged_count,
 )
 from routes.campaigns import (
     api_acquisition, _compute_acquisition,
-    api_inbox_groups, api_acquisition_assignments,
-    _find_empty_acquisition_campaigns, api_acquisition_campaigns,
+    api_acquisition_assignments, api_acquisition_campaigns,
     api_assign_group_campaign,
     api_inbox_campaigns, api_remove_from_campaign, api_remove_from_all_campaigns,
 )
@@ -92,10 +60,7 @@ from routes.domains import (
     api_domain_renewals, sync_domain_renewals,
 )
 from routes.groups import (
-    get_global_campaign_counts, get_global_campaign_details,
-    _load_sr_groups, _warmup_days, _compute_group_stats,
-    _enrich_groups_with_campaigns,
-    _global_campaign_counts, _global_campaign_details,
+    get_global_campaign_counts,
     api_generic_groups, swap_client_group, api_rotation_status,
     next_generic_name,
 )
@@ -351,45 +316,6 @@ def assign_accounts_to_client(account_ids, client_id, old_client_id=None,
 
 
 
-# _compute_overview moved to routes/overview.py
-# sync_spaceship_to_sheet moved to routes/domains.py
-
-
-# --- API endpoint logic (cache-first) ---
-
-# get_global_campaign_counts, get_global_campaign_details, _load_sr_groups,
-# _warmup_days, _compute_group_stats, _enrich_groups_with_campaigns,
-# api_generic_groups, swap_client_group, api_rotation_status, next_generic_name
-# moved to routes/groups.py (imported at top of file)
-
-
-# api_get_replacements, api_create_replacement, api_update_replacement, api_delete_replacement
-# moved to routes/replacements.py
-
-
-
-
-
-
-
-# api_zapmail, api_domains, api_zapmail_sync moved to routes/domains.py
-
-# api_pipeline_new_client, api_pipeline_replacement, api_pipeline_new_acquisition,
-# api_pipeline_active, api_pipeline_detail, api_pipeline_retry, api_pipeline_skip_step,
-# build_pipeline_config moved to routes/pipeline.py
-
-# api_wallet, _send_inventory_alert, DOMAIN_INVENTORY_THRESHOLD, _inventory_alert_times
-# moved to routes/domains.py
-
-# api_domain_inventory, api_domains_list moved to routes/domains.py
-
-# api_aging_pool, api_aging_pool_add, api_aging_pool_activate moved to routes/domains.py
-
-# api_placement_tests, api_subscriptions, api_domain_renewals, sync_domain_renewals
-# moved to routes/domains.py
-
-# api_generic_groups, swap_client_group, api_rotation_status, next_generic_name
-# moved to routes/groups.py
 
 
 # --- Reply Rate Trends ---
@@ -414,10 +340,6 @@ def _get_all_campaigns():
     _campaigns_cache["time"] = now
     return campaigns
 
-# debug_client_trends, api_client_trends moved to routes/client_ops.py
-
-# delete_client_infra_sse, transition_client_sse, api_clients_list, assign_client_sse
-# moved to routes/client_ops.py
 
 
 # --- HTTP Server ---
@@ -912,8 +834,6 @@ class DashboardHandler(BaseHTTPRequestHandler):
     def log_message(self, format, *args):
         pass
 
-
-# cleanup_stuck_pipelines moved to routes/pipeline.py
 
 
 def _deferred_init():

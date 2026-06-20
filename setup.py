@@ -22,8 +22,6 @@ import sys
 import csv
 import math
 import time
-import random
-import string
 import subprocess
 import warnings
 warnings.filterwarnings("ignore")
@@ -36,32 +34,24 @@ except ImportError:
     sheets = None
 
 from clients.smartlead import (
-    RateLimiter as _RateLimiter,
-    sl_url, sl_create_email_account, sl_set_warmup, sl_internal_headers,
-    sl_gql, sl_get_all_tags, sl_create_tag, sl_pick_unique_color,
-    sl_find_or_create_tag, sl_dedup_check, sl_tag_account, sl_tag_accounts_bulk,
-    sl_list_accounts, sl_get_account, sl_update_account, sl_verify_warmup,
-    sl_rest_limiter as _sl_rest_limiter, sl_gql_limiter as _sl_gql_limiter,
-    TAG_COLOR_PALETTE,
-    SMARTLEAD_API, SMARTLEAD_KEY, SMARTLEAD_INTERNAL_API, SMARTLEAD_GQL, SMARTLEAD_JWT,
-    _api_retry,
+    sl_set_warmup,
+    sl_get_all_tags, sl_find_or_create_tag, sl_dedup_check, sl_tag_accounts_bulk,
+    sl_list_accounts, sl_update_account, sl_verify_warmup,
+    sl_rest_limiter as _sl_rest_limiter,
+    SMARTLEAD_API, SMARTLEAD_KEY, SMARTLEAD_JWT,
 )
 from clients.zapmail import (
-    zm_headers, zm_get, zm_post, zm_put,
-    zm_list_workspaces, zm_list_domains, zm_ai_domain_finder,
-    zm_check_domain_availability_batch, zm_connect_domains, zm_connect_domain_single,
-    zm_buy_addon_mailboxes, zm_create_mailboxes, zm_list_mailboxes, zm_update_mailbox,
-    zm_set_forwarding, zm_pick_unique_color, zm_create_domain_tag, zm_assign_domain_tag,
-    zm_list_domain_tags, zm_add_third_party_account, zm_export_mailboxes,
-    zm_get_workspace_id, zm_find_domain, zm_wait_for_domains_active,
-    ZAPMAIL_API, ZAPMAIL_KEY, ZAPMAIL_TAG_COLORS,
+    zm_get, zm_put,
+    zm_list_workspaces, zm_list_domains,
+    zm_connect_domain_single,
+    zm_buy_addon_mailboxes, zm_create_mailboxes, zm_list_mailboxes,
+    zm_set_forwarding, zm_create_domain_tag, zm_assign_domain_tag,
+    zm_list_domain_tags, zm_export_mailboxes,
+    zm_get_workspace_id, zm_wait_for_domains_active,
+    ZAPMAIL_KEY,
 )
 from clients.registrars import (
-    Porkbun, Spaceship, REGISTRARS,
-    get_registrar, get_configured_registrars, set_nameservers_for_domain,
-    CLOUDNS_NAMESERVERS,
-    PORKBUN_API, PORKBUN_KEY, PORKBUN_SECRET,
-    SPACESHIP_API, SPACESHIP_KEY, SPACESHIP_SECRET,
+    get_configured_registrars, set_nameservers_for_domain,
 )
 
 # ─── CONFIG ───
