@@ -1,9 +1,10 @@
 """Campaign and acquisition route handlers for the THT dashboard.
 
 Extracted from dashboard.py. Depends on:
-- dashboard (lazy import): get_all_accounts, get_global_campaign_details,
-  group_accounts_by_tag, _compute_group_stats, _enrich_groups_with_campaigns,
+- dashboard (lazy import): get_all_accounts, group_accounts_by_tag,
   _global_campaign_counts, _global_campaign_details
+- routes.groups: _compute_group_stats, _enrich_groups_with_campaigns,
+  get_global_campaign_details, _global_campaign_counts, _global_campaign_details
 - clients.smartlead: sl_rest_limiter (_sl_rate), SMARTLEAD_API, SMARTLEAD_KEY
 - db (as store): cache_get, set_state, get_all_inbox_groups, get_inbox_group_by_tag,
   check_campaign_exclusivity, log_inbox_events, update_inbox_group
@@ -30,6 +31,11 @@ from clients.smartlead import (
 from health import get_health_metrics
 from tag_utils import parse_group_tag, get_group_tag_from_account
 from pipeline import load_all_pipelines, save_pipeline, run_pipeline_steps
+from routes.groups import (
+    _compute_group_stats, _enrich_groups_with_campaigns,
+    get_global_campaign_details,
+    _global_campaign_counts, _global_campaign_details,
+)
 
 
 # ---------------------------------------------------------------------------
@@ -86,11 +92,11 @@ def _compute_acquisition():
         accs = tag_groups[tag_name]
         total_accounts += len(accs)
         group_id = accs[0].get("client_id", 0) if accs else 0
-        groups.append(_dash._compute_group_stats(tag_name, group_id, accs, health))
+        groups.append(_compute_group_stats(tag_name, group_id, accs, health))
         group_emails[tag_name] = [a.get("from_email", "") for a in accs]
 
     # Enrich groups with campaign assignment data
-    conflicts = _dash._enrich_groups_with_campaigns(groups, group_emails)
+    conflicts = _enrich_groups_with_campaigns(groups, group_emails)
 
     # Find active acquisition campaigns with no inboxes assigned
     empty_campaigns = _find_empty_acquisition_campaigns()
@@ -248,9 +254,7 @@ def api_acquisition_assignments():
 
 def _find_empty_acquisition_campaigns():
     """Find ACTIVE acquisition campaigns that have zero email accounts assigned."""
-    import dashboard as _dash
-
-    campaign_details = _dash.get_global_campaign_details()
+    campaign_details = get_global_campaign_details()
 
     # Invert: campaign_id → set of emails
     campaign_accounts = {}
@@ -375,8 +379,8 @@ def api_assign_group_campaign(body):
                     campaign_id,
                     campaign_name or "",
                     group_accounts,
-                    _dash._global_campaign_counts["data"],
-                    _dash._global_campaign_details["data"],
+                    _global_campaign_counts["data"],
+                    _global_campaign_details["data"],
                 )
                 store.log_inbox_events([{
                     "account_id": a["id"], "email": a.get("from_email", ""),
@@ -409,8 +413,8 @@ def api_assign_group_campaign(body):
             patch_campaign_cache_unassign(
                 campaign_id,
                 group_accounts,
-                _dash._global_campaign_counts["data"],
-                _dash._global_campaign_details["data"],
+                _global_campaign_counts["data"],
+                _global_campaign_details["data"],
             )
             store.log_inbox_events([{
                 "account_id": a["id"], "email": a.get("from_email", ""),
