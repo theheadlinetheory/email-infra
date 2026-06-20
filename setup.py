@@ -56,6 +56,13 @@ from clients.zapmail import (
     zm_get_workspace_id, zm_find_domain, zm_wait_for_domains_active,
     ZAPMAIL_API, ZAPMAIL_KEY, ZAPMAIL_TAG_COLORS,
 )
+from clients.registrars import (
+    Porkbun, Spaceship, REGISTRARS,
+    get_registrar, get_configured_registrars, set_nameservers_for_domain,
+    CLOUDNS_NAMESERVERS,
+    PORKBUN_API, PORKBUN_KEY, PORKBUN_SECRET,
+    SPACESHIP_API, SPACESHIP_KEY, SPACESHIP_SECRET,
+)
 
 # ─── CONFIG ───
 
@@ -77,21 +84,8 @@ ENV = load_env()
 # API Config
 # SmartLead constants are imported from clients.smartlead above
 # Zapmail constants are imported from clients.zapmail above
+# Registrar constants are imported from clients.registrars above
 
-# Domain Registrars
-PORKBUN_API = "https://api.porkbun.com/api/json/v3"
-PORKBUN_KEY = ENV.get("PORKBUN_API_KEY", "") or os.environ.get("PORKBUN_API_KEY", "")
-PORKBUN_SECRET = ENV.get("PORKBUN_SECRET_KEY", "") or os.environ.get("PORKBUN_SECRET_KEY", "")
-SPACESHIP_API = "https://spaceship.dev/api/v1"
-SPACESHIP_KEY = ENV.get("SPACESHIP_API_KEY", "") or os.environ.get("SPACESHIP_API_KEY", "")
-SPACESHIP_SECRET = ENV.get("SPACESHIP_SECRET_KEY", "") or os.environ.get("SPACESHIP_SECRET_KEY", "")
-
-CLOUDNS_NAMESERVERS = [
-    "pns61.cloudns.net",
-    "pns62.cloudns.com",
-    "pns63.cloudns.net",
-    "pns64.cloudns.uk"
-]
 
 GOOGLE_WARMUP = {
     "warmup_enabled": True,
@@ -172,174 +166,6 @@ def calculate_infra(daily_volume):
         "warmup_start_date": warmup_start,
         "estimated_launch_date": launch_date
     }
-
-
-# ─── DOMAIN REGISTRAR ABSTRACTION ───
-# Supports: Porkbun, Spaceship (add more by implementing the 4 methods below)
-
-class Porkbun:
-    name = "porkbun"
-
-    @staticmethod
-    def _auth():
-        return {"apikey": PORKBUN_KEY, "secretapikey": PORKBUN_SECRET}
-
-    @staticmethod
-    def is_configured():
-        return bool(PORKBUN_KEY and PORKBUN_SECRET)
-
-    @staticmethod
-    def ping():
-        r = requests.post(f"{PORKBUN_API}/ping", json=Porkbun._auth(), timeout=15)
-        data = r.json()
-        return data.get("status") == "SUCCESS"
-
-    @staticmethod
-    def check_domain(domain):
-        r = requests.post(f"{PORKBUN_API}/domain/checkDomain/{domain}",
-                          json=Porkbun._auth(), timeout=15)
-        data = r.json()
-        if data.get("status") == "SUCCESS" and data.get("avail") == "yes":
-            pricing = data.get("pricing", {})
-            return {"available": True, "price": pricing.get("registration", "?")}
-        return {"available": False}
-
-    @staticmethod
-    def purchase_domain(domain):
-        body = {**Porkbun._auth(), "acknowledgement": "yes"}
-        r = requests.post(f"{PORKBUN_API}/domain/create/{domain}", json=body, timeout=30)
-        data = r.json()
-        if data.get("status") == "SUCCESS":
-            return {"success": True, "order_id": data.get("orderId"),
-                    "cost": data.get("cost"), "balance": data.get("balance")}
-        return {"success": False, "error": data.get("message", str(data))}
-
-    @staticmethod
-    def set_nameservers(domain):
-        body = {**Porkbun._auth(), "ns": CLOUDNS_NAMESERVERS}
-        r = requests.post(f"{PORKBUN_API}/domain/updateNs/{domain}", json=body, timeout=15)
-        data = r.json()
-        return data.get("status") == "SUCCESS"
-
-    @staticmethod
-    def list_domains():
-        r = requests.post(f"{PORKBUN_API}/domain/listAll", json=Porkbun._auth(), timeout=30)
-        data = r.json()
-        if data.get("status") == "SUCCESS":
-            return [d.get("domain", "") for d in data.get("domains", [])]
-        return []
-
-
-class Spaceship:
-    name = "spaceship"
-
-    @staticmethod
-    def _headers():
-        return {
-            "X-API-Key": SPACESHIP_KEY,
-            "X-API-Secret": SPACESHIP_SECRET,
-            "Content-Type": "application/json"
-        }
-
-    @staticmethod
-    def is_configured():
-        return bool(SPACESHIP_KEY and SPACESHIP_SECRET)
-
-    @staticmethod
-    def ping():
-        try:
-            r = requests.get(f"{SPACESHIP_API}/domains",
-                             headers=Spaceship._headers(), timeout=15,
-                             params={"take": 1, "skip": 0})
-            return r.status_code == 200
-        except Exception:
-            return False
-
-    @staticmethod
-    def check_domain(domain):
-        r = requests.get(f"{SPACESHIP_API}/domains/{domain}/available",
-                         headers=Spaceship._headers(), timeout=15)
-        data = r.json() if r.status_code == 200 else {}
-        if data.get("result") == "available":
-            return {"available": True}
-        return {"available": False}
-
-    @staticmethod
-    def purchase_domain(domain):
-        contact_id = os.environ.get("SPACESHIP_CONTACT_ID", "1nEUYUnGBWO9ba7Z0lMrOM2UCgY9S")
-        body = {
-            "autoRenew": False,
-            "years": 1,
-            "privacyProtection": {"level": "high", "userConsent": True},
-            "contacts": {"registrant": contact_id, "admin": contact_id,
-                         "tech": contact_id, "billing": contact_id},
-        }
-        r = requests.post(f"{SPACESHIP_API}/domains/{domain}",
-                          headers=Spaceship._headers(), json=body, timeout=30)
-        if r.status_code in (200, 201, 202):
-            data = r.json() if r.text else {}
-            op_id = r.headers.get("spaceship-async-operationid")
-            return {"success": True, "order_id": op_id or data.get("id"),
-                    "async_operation": op_id}
-        return {"success": False, "error": r.text[:200]}
-
-    @staticmethod
-    def set_nameservers(domain):
-        body = {"provider": "custom", "hosts": CLOUDNS_NAMESERVERS}
-        r = requests.put(f"{SPACESHIP_API}/domains/{domain}/nameservers",
-                         headers=Spaceship._headers(), json=body, timeout=15)
-        return r.status_code in (200, 204)
-
-    @staticmethod
-    def list_domains():
-        domains = []
-        skip = 0
-        while True:
-            r = requests.get(f"{SPACESHIP_API}/domains",
-                             headers=Spaceship._headers(), timeout=30,
-                             params={"take": 100, "skip": skip})
-            if r.status_code != 200:
-                break
-            data = r.json()
-            items = data.get("items", data.get("domains", data)) if isinstance(data, dict) else data
-            if not isinstance(items, list) or not items:
-                break
-            for d in items:
-                name = d.get("name", d.get("domain", "")) if isinstance(d, dict) else str(d)
-                if name:
-                    domains.append(name)
-            if len(items) < 100:
-                break
-            skip += 100
-        return domains
-
-
-# Registry of all supported providers
-REGISTRARS = {
-    "porkbun": Porkbun,
-    "spaceship": Spaceship,
-}
-
-def get_registrar(provider_name):
-    """Get registrar class by name (case-insensitive)."""
-    return REGISTRARS.get(provider_name.lower().strip())
-
-def get_configured_registrars():
-    """Return list of registrars that have API keys configured."""
-    return [r for r in REGISTRARS.values() if r.is_configured()]
-
-def set_nameservers_for_domain(domain, provider_name):
-    """Set CloudNS nameservers on a domain using the correct registrar API."""
-    registrar = get_registrar(provider_name)
-    if not registrar:
-        return False, f"Unknown provider: {provider_name}"
-    if not registrar.is_configured():
-        return False, f"{provider_name} API keys not configured in .env"
-    try:
-        success = registrar.set_nameservers(domain)
-        return success, "OK" if success else "API call failed"
-    except Exception as e:
-        return False, str(e)
 
 
 # ─── ZAPMAIL HELPERS ───
