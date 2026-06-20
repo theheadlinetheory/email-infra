@@ -374,6 +374,27 @@ def sl_list_accounts(offset=0, limit=100):
     return _api_retry(_call)
 
 
+def sl_list_accounts_safe(offset=0, limit=100):
+    """Like sl_list_accounts but returns None on 429 (caller uses cache fallback)."""
+    sl_rest_limiter.wait()
+    try:
+        r = requests.get(
+            f"{SMARTLEAD_API}/email-accounts/",
+            params={"api_key": SMARTLEAD_KEY, "offset": offset, "limit": limit},
+            timeout=30,
+        )
+        if r.status_code == 429:
+            return None
+        if r.status_code != 200 or not r.text.strip():
+            return []
+        data = r.json()
+        return data if isinstance(data, list) else []
+    except (requests.exceptions.Timeout, requests.exceptions.ConnectionError):
+        return None
+    except Exception:
+        return []
+
+
 def sl_get_account(account_id):
     def _call():
         sl_rest_limiter.wait()

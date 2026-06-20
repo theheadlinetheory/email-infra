@@ -5,7 +5,7 @@ domain health, profile photos, placement tests, remove-on-renewal,
 retry-failed, export status, cleanup.
 """
 
-from setup import zm_get, zm_post, zm_put
+from clients.zapmail import zm_get, zm_post, zm_put, ZAPMAIL_API, zm_headers
 
 
 def zm_get_subscriptions():
@@ -56,7 +56,6 @@ def zm_delete_mailboxes(mailbox_ids):
     Uses DELETE /v2/mailboxes with body {ids: [...]}.
     """
     import requests
-    from setup import ZAPMAIL_API, zm_headers
     r = requests.delete(
         f"{ZAPMAIL_API}/v2/mailboxes",
         headers=zm_headers(),
@@ -89,7 +88,6 @@ def zm_verify_nameservers(domain_names):
 def zm_delete_unused_domains():
     """Remove all domains with no mailboxes."""
     import requests
-    from setup import ZAPMAIL_API, zm_headers
     r = requests.delete(
         f"{ZAPMAIL_API}/v2/domains/unused",
         headers=zm_headers(),

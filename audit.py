@@ -13,7 +13,7 @@ if env_path.exists():
             k, v = line.split("=", 1)
             os.environ.setdefault(k.strip(), v.strip())
 
-from setup import sl_gql
+from clients.smartlead import sl_gql
 from sync import fetch_all_accounts, fetch_tag_mappings, fetch_health_metrics
 from tag_utils import parse_group_tag, get_group_tag_from_account
 

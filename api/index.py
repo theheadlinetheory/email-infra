@@ -7,6 +7,11 @@ import json
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from flask import Flask, request, jsonify, make_response, send_from_directory
+from clients.smartlead import sl_rest_limiter, SMARTLEAD_API, SMARTLEAD_KEY
+from clients.registrars import (
+    list_domains as registrar_list_domains,
+    set_auto_renew as registrar_set_auto_renew,
+)
 
 app = Flask(__name__)
 
@@ -360,10 +365,11 @@ def sync_progress():
 
 
 def _sl_request(method, url, **kwargs):
-    """SmartLead API request with retry on 429."""
+    """SmartLead API request with rate limiting and retry on 429."""
     import time
     import requests as req
     for attempt in range(3):
+        sl_rest_limiter.wait()
         r = getattr(req, method)(url, **kwargs)
         if r.status_code != 429:
             return r
@@ -979,66 +985,19 @@ def domains_inventory():
 
 
 def _porkbun_list():
-    import requests as _req
-    pk = os.environ.get("PORKBUN_API_KEY", "").strip()
-    sk = os.environ.get("PORKBUN_SECRET_KEY", "").strip()
-    if not pk or not sk:
-        return []
-    r = _req.post("https://api.porkbun.com/api/json/v3/domain/listAll",
-                   json={"apikey": pk, "secretapikey": sk}, timeout=30)
-    data = r.json()
-    if data.get("status") != "SUCCESS":
-        return []
-    return [{"domain": d.get("domain", ""), "expires": d.get("expireDate", "")[:10],
-             "auto_renew": d.get("autoRenew") == "1", "registrar": "porkbun"}
-            for d in data.get("domains", [])]
+    return registrar_list_domains("porkbun")
 
 
 def _spaceship_list():
-    import requests as _req
-    ak = os.environ.get("SPACESHIP_API_KEY", "").strip()
-    sk = os.environ.get("SPACESHIP_SECRET_KEY", "").strip()
-    if not ak or not sk:
-        return []
-    headers = {"X-API-Key": ak, "X-API-Secret": sk, "Content-Type": "application/json"}
-    result, skip = [], 0
-    while True:
-        r = _req.get("https://spaceship.dev/api/v1/domains", headers=headers,
-                      timeout=30, params={"take": 100, "skip": skip})
-        if r.status_code != 200:
-            break
-        items = r.json().get("items", []) if isinstance(r.json(), dict) else []
-        if not items:
-            break
-        for d in items:
-            result.append({"domain": d.get("name", ""), "expires": d.get("expirationDate", "")[:10],
-                           "auto_renew": d.get("autoRenew", False), "registrar": "spaceship"})
-        if len(items) < 100:
-            break
-        skip += 100
-    return result
+    return registrar_list_domains("spaceship")
 
 
 def _porkbun_set_ar(domain, enabled):
-    import requests as _req
-    pk = os.environ.get("PORKBUN_API_KEY", "").strip()
-    sk = os.environ.get("PORKBUN_SECRET_KEY", "").strip()
-    r = _req.post(f"https://api.porkbun.com/api/json/v3/domain/updateAutoRenew/{domain}",
-                   json={"apikey": pk, "secretapikey": sk, "status": "on" if enabled else "off"}, timeout=15)
-    data = r.json()
-    return {"success": data.get("status") == "SUCCESS", "message": data.get("message", "")}
+    return registrar_set_auto_renew("porkbun", domain, enabled)
 
 
 def _spaceship_set_ar(domain, enabled):
-    import requests as _req
-    ak = os.environ.get("SPACESHIP_API_KEY", "").strip()
-    sk = os.environ.get("SPACESHIP_SECRET_KEY", "").strip()
-    r = _req.put(f"https://spaceship.dev/api/v1/domains/{domain}/autorenew",
-                  headers={"X-API-Key": ak, "X-API-Secret": sk, "Content-Type": "application/json"},
-                  json={"isEnabled": enabled}, timeout=15)
-    if r.status_code in (200, 204):
-        return {"success": True, "message": f"Auto-renew {'enabled' if enabled else 'disabled'}"}
-    return {"success": False, "message": r.text[:200]}
+    return registrar_set_auto_renew("spaceship", domain, enabled)
 
 
 @app.route("/api/domains/sync-registrar", methods=["POST", "OPTIONS"])

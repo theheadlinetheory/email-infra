@@ -6,8 +6,8 @@ Usage:
 """
 import sys, json, time, os, requests
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from setup import SMARTLEAD_KEY, SMARTLEAD_API, SMARTLEAD_INTERNAL_API, SMARTLEAD_JWT
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from clients.smartlead import SMARTLEAD_KEY, SMARTLEAD_API, SMARTLEAD_INTERNAL_API, SMARTLEAD_JWT
 
 B_GROUP_CLIENT_IDS = {411912, 411913, 411914, 411915}
 CLIENT_NAMES = {

@@ -35,16 +35,24 @@ from zapmail_ops import (
     zm_run_placement_test, zm_get_placement_credits,
 )
 from sheets import get_available_domains, get_acquisition_domains, get_all_master_domains, write_range, setup_client_tab, get_service as get_sheets_service, SHEET_ID, MASTER_TAB
-from setup import (
-    sl_get_all_tags, sl_find_or_create_tag, sl_tag_account,
-    sl_gql,
-    zm_list_domain_tags, zm_create_domain_tag, zm_assign_domain_tag,
-    zm_set_forwarding, zm_list_domains,
-    SMARTLEAD_API, SMARTLEAD_KEY, SMARTLEAD_INTERNAL_API,
-    sl_internal_headers as setup_sl_internal_headers,
-    calculate_infra, find_existing_config,
-    Spaceship, SPACESHIP_API, SPACESHIP_KEY, SPACESHIP_SECRET,
+from clients.smartlead import (
+    RateLimiter, sl_rest_limiter as _sl_rate,
+    sl_get_all_tags, sl_find_or_create_tag, sl_tag_account, sl_gql,
+    sl_internal_headers, sl_list_accounts_safe as sl_list_accounts,
+    SMARTLEAD_API, SMARTLEAD_KEY, SMARTLEAD_INTERNAL_API, SMARTLEAD_JWT,
 )
+from clients.zapmail import (
+    zm_headers, zm_list_domains,
+    zm_list_domain_tags, zm_create_domain_tag, zm_assign_domain_tag, zm_set_forwarding,
+)
+from clients.registrars import (
+    Spaceship,
+    list_domains as registrar_list_domains,
+    set_auto_renew as registrar_set_auto_renew,
+    PORKBUN_API, PORKBUN_KEY, PORKBUN_SECRET,
+    SPACESHIP_API, SPACESHIP_KEY, SPACESHIP_SECRET,
+)
+from setup import calculate_infra, find_existing_config
 import db as store
 from tag_utils import (
     parse_group_tag, get_group_tag_from_account, build_client_group_tag,
@@ -70,18 +78,8 @@ def load_env():
 
 load_env()
 
-SMARTLEAD_API = "https://server.smartlead.ai/api/v1"
-SMARTLEAD_INTERNAL_API = "https://server.smartlead.ai/api"
-SMARTLEAD_KEY = os.environ.get("SMARTLEAD_API_KEY", "")
-SMARTLEAD_JWT = os.environ.get("SMARTLEAD_JWT", "").strip().replace("\n", "").replace(" ", "")
-ZAPMAIL_API = "https://api.zapmail.ai/api"
+ZAPMAIL_API = os.environ.get("ZAPMAIL_API", "https://api.zapmail.ai/api")
 ZAPMAIL_KEY = os.environ.get("ZAPMAIL_API_KEY", "")
-PORKBUN_API = "https://api.porkbun.com/api/json/v3"
-PORKBUN_KEY = os.environ.get("PORKBUN_API_KEY", "")
-PORKBUN_SECRET = os.environ.get("PORKBUN_SECRET_KEY", "")
-SPACESHIP_API = "https://spaceship.dev/api/v1"
-SPACESHIP_KEY = os.environ.get("SPACESHIP_API_KEY", "")
-SPACESHIP_SECRET = os.environ.get("SPACESHIP_SECRET_KEY", "")
 DASHBOARD_PASSWORD = os.environ.get("DASHBOARD_PASSWORD", "")
 
 CRM_SUPABASE_URL = os.environ.get("CRM_SUPABASE_URL", "https://vjwkafnlgqidftxbeqjp.supabase.co").strip()
@@ -136,55 +134,7 @@ def is_crm_client(smartlead_name, crm_names):
     return False
 
 
-def sl_internal_headers():
-    return {"Authorization": f"Bearer {SMARTLEAD_JWT}", "Content-Type": "application/json"}
-
-from setup import _RateLimiter
-_sl_rate = _RateLimiter(max_requests=180, window_seconds=60)
-
-
-def sl_list_accounts(offset=0, limit=100):
-    _sl_rate.wait()
-    try:
-        r = requests.get(
-            f"{SMARTLEAD_API}/email-accounts/?api_key={SMARTLEAD_KEY}&offset={offset}&limit={limit}",
-            timeout=30,
-        )
-    except (requests.exceptions.Timeout, requests.exceptions.ConnectionError):
-        return None
-    if r.status_code == 429:
-        return None
-    if r.status_code != 200 or not r.text.strip():
-        return []
-    try:
-        data = r.json()
-        return data if isinstance(data, list) else []
-    except (ValueError, requests.exceptions.JSONDecodeError):
-        return []
-
-
 # --- ZapMail API helpers ---
-
-def zm_headers():
-    return {"x-auth-zapmail": ZAPMAIL_KEY, "Content-Type": "application/json"}
-
-
-def zm_list_domains():
-    """List all ZapMail domains with pagination."""
-    all_domains = []
-    page = 1
-    while True:
-        r = requests.get(f"{ZAPMAIL_API}/v2/domains?page={page}", headers=zm_headers(), timeout=30)
-        data = r.json() if r.status_code == 200 else {}
-        if isinstance(data, dict) and "data" in data:
-            domains = data["data"].get("domains", [])
-            all_domains.extend(domains)
-            if page >= data["data"].get("totalPages", 1):
-                break
-            page += 1
-        else:
-            break
-    return all_domains
 
 
 def zm_delete_domains(domain_ids):
@@ -198,97 +148,22 @@ def zm_delete_domains(domain_ids):
     return r.json() if r.status_code == 200 else {"error": r.text[:300], "status": r.status_code}
 
 
-# --- Domain Registrar helpers ---
+# --- Domain Registrar helpers (delegated to clients.registrars) ---
 
 def porkbun_list_domains():
-    """List all Porkbun domains with expiry dates."""
-    if not PORKBUN_KEY or not PORKBUN_SECRET:
-        return []
-    r = requests.post(
-        f"{PORKBUN_API}/domain/listAll",
-        json={"apikey": PORKBUN_KEY, "secretapikey": PORKBUN_SECRET},
-        timeout=30,
-    )
-    data = r.json()
-    if data.get("status") != "SUCCESS":
-        return []
-    result = []
-    for d in data.get("domains", []):
-        result.append({
-            "domain": d.get("domain", ""),
-            "registrar": "porkbun",
-            "status": d.get("status", "UNKNOWN"),
-            "expires": d.get("expireDate", "")[:10],
-            "auto_renew": d.get("autoRenew") == "1",
-            "created": d.get("createDate", "")[:10],
-        })
-    return result
+    return registrar_list_domains("porkbun")
 
 
 def spaceship_list_domains():
-    """List all Spaceship domains with expiry dates."""
-    if not SPACESHIP_KEY or not SPACESHIP_SECRET:
-        return []
-    headers = {
-        "X-API-Key": SPACESHIP_KEY,
-        "X-API-Secret": SPACESHIP_SECRET,
-        "Content-Type": "application/json",
-    }
-    all_domains = []
-    skip = 0
-    while True:
-        r = requests.get(
-            f"{SPACESHIP_API}/domains",
-            headers=headers, timeout=30,
-            params={"take": 100, "skip": skip},
-        )
-        if r.status_code != 200:
-            break
-        data = r.json()
-        items = data.get("items", []) if isinstance(data, dict) else []
-        if not items:
-            break
-        for d in items:
-            all_domains.append({
-                "domain": d.get("name", ""),
-                "registrar": "spaceship",
-                "status": d.get("lifecycleStatus", "UNKNOWN"),
-                "expires": d.get("expirationDate", "")[:10],
-                "auto_renew": d.get("autoRenew", False),
-                "created": d.get("registrationDate", "")[:10],
-            })
-        if len(items) < 100:
-            break
-        skip += 100
-    return all_domains
+    return registrar_list_domains("spaceship")
 
 
 def porkbun_set_auto_renew(domain, enabled):
-    """Toggle auto-renew on a Porkbun domain. Returns success dict."""
-    r = requests.post(
-        f"{PORKBUN_API}/domain/updateAutoRenew/{domain}",
-        json={
-            "apikey": PORKBUN_KEY,
-            "secretapikey": PORKBUN_SECRET,
-            "status": "on" if enabled else "off",
-        },
-        timeout=15,
-    )
-    data = r.json()
-    return {"success": data.get("status") == "SUCCESS", "message": data.get("message", "")}
+    return registrar_set_auto_renew("porkbun", domain, enabled)
 
 
 def spaceship_set_auto_renew(domain, enabled):
-    """Toggle auto-renew on a Spaceship domain."""
-    r = requests.put(
-        f"{SPACESHIP_API}/domains/{domain}/autorenew",
-        headers=Spaceship._headers(),
-        json={"isEnabled": enabled},
-        timeout=15,
-    )
-    if r.status_code in (200, 204):
-        return {"success": True, "message": f"Auto-renew {'enabled' if enabled else 'disabled'}"}
-    return {"success": False, "message": r.text[:200]}
+    return registrar_set_auto_renew("spaceship", domain, enabled)
 
 
 # --- SmartLead API helpers ---

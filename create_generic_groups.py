@@ -20,15 +20,16 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from dotenv import load_dotenv
 load_dotenv()
 
-from setup import (
-    INBOX_SPECS, PROFILE_PHOTO_URL,
+from clients.smartlead import (
+    sl_get_all_tags, sl_find_or_create_tag, sl_pick_unique_color,
+    sl_set_warmup, sl_list_accounts, sl_tag_account,
+)
+from clients.zapmail import (
     zm_connect_domain_single, zm_create_mailboxes, zm_list_domains,
     zm_export_mailboxes, zm_buy_addon_mailboxes, zm_put, zm_get,
     zm_list_mailboxes, zm_get_workspace_id,
-    sl_get_all_tags, sl_find_or_create_tag, sl_pick_unique_color,
-    sl_set_warmup, sl_list_accounts, sl_tag_account,
-    log,
 )
+from setup import INBOX_SPECS, PROFILE_PHOTO_URL, log
 from tag_utils import ZAPMAIL_TAG_ID
 
 import db

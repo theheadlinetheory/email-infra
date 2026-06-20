@@ -17,22 +17,19 @@ import requests
 from collections import defaultdict
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).parent))
-from setup import (
+sys.path.insert(0, str(Path(__file__).parent.parent))
+from clients.smartlead import (
+    RateLimiter,
+    sl_get_all_tags, sl_find_or_create_tag, sl_tag_account, sl_list_accounts,
     SMARTLEAD_API, SMARTLEAD_KEY,
-    INBOX_SPECS,
-    zm_list_domains, zm_create_mailboxes, zm_export_mailboxes,
-    zm_update_mailbox,
-    sl_get_all_tags, sl_find_or_create_tag, sl_tag_account,
-    sl_list_accounts,
-    _RateLimiter,
-    PROFILE_PHOTO_URL,
 )
+from clients.zapmail import zm_list_domains, zm_create_mailboxes, zm_export_mailboxes, zm_update_mailbox
+from setup import INBOX_SPECS, PROFILE_PHOTO_URL
 from tag_utils import ZAPMAIL_TAG_ID
 import db as store
 
 DRY_RUN = "--dry-run" in sys.argv
-_sl_rate = _RateLimiter(max_requests=150, window_seconds=60)
+_sl_rate = RateLimiter(max_requests=550, window_seconds=60)
 RATE_LIMIT_COOLDOWN = 45
 ALL_USERNAMES = {"s.reynolds", "sean.r", "sean.reynolds"}
 

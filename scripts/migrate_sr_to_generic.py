@@ -22,12 +22,13 @@ import sys
 import time
 from datetime import datetime
 
-sys.path.insert(0, os.path.dirname(__file__))
-from setup import (
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from clients.smartlead import (
     sl_list_accounts, sl_get_all_tags, sl_find_or_create_tag,
     sl_create_tag, sl_pick_unique_color, sl_tag_account,
-    SMARTLEAD_API, SMARTLEAD_KEY, SMARTLEAD_JWT, log,
+    SMARTLEAD_API, SMARTLEAD_KEY, SMARTLEAD_JWT,
 )
+from setup import log
 import requests
 
 ACQUISITION_CLIENT_ID = 328152

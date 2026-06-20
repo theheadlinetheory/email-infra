@@ -13,11 +13,11 @@ import time
 import requests
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).parent))
-from setup import (
+sys.path.insert(0, str(Path(__file__).parent.parent))
+from clients.smartlead import (
+    RateLimiter, _api_retry,
     sl_get_all_tags, sl_find_or_create_tag, sl_tag_account,
     SMARTLEAD_API, SMARTLEAD_KEY,
-    _RateLimiter, _api_retry,
 )
 from tag_utils import (
     get_group_tag_from_account, parse_group_tag,
@@ -27,7 +27,7 @@ import db as store
 
 DRY_RUN = "--dry-run" in sys.argv
 
-_sl_rate = _RateLimiter(max_requests=150, window_seconds=60)
+_sl_rate = RateLimiter(max_requests=550, window_seconds=60)
 RATE_LIMIT_COOLDOWN = 45
 
 ACQ_CLIENT_MAP = {

@@ -18,13 +18,13 @@ import sys
 import os
 import time
 
-sys.path.insert(0, os.path.dirname(__file__))
-from setup import (
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from clients.smartlead import (
     sl_list_accounts, sl_get_all_tags, sl_find_or_create_tag,
     sl_internal_headers, sl_tag_account,
     SMARTLEAD_API, SMARTLEAD_KEY, SMARTLEAD_INTERNAL_API, SMARTLEAD_JWT,
-    log,
 )
+from setup import log
 
 
 def build_domain_tag_map():

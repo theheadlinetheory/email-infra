@@ -23,17 +23,17 @@ import requests
 from pathlib import Path
 from datetime import datetime
 
-sys.path.insert(0, str(Path(__file__).parent))
+sys.path.insert(0, str(Path(__file__).parent.parent))
 from dotenv import load_dotenv
-load_dotenv(Path(__file__).parent / ".env")
+load_dotenv(Path(__file__).parent.parent / ".env")
 
-from setup import (
+from clients.smartlead import sl_set_warmup, sl_url, sl_gql, SMARTLEAD_KEY
+from clients.zapmail import (
     zm_get_workspace_id, zm_list_domains, zm_create_mailboxes,
     zm_set_forwarding, zm_update_mailbox, zm_export_mailboxes,
     zm_headers, zm_post, zm_get,
-    sl_set_warmup, sl_url, sl_gql, SMARTLEAD_KEY, GOOGLE_WARMUP,
-    ACQUISITION_PHOTO_URLS,
 )
+from setup import GOOGLE_WARMUP, ACQUISITION_PHOTO_URLS
 
 # ── Config ──
 WID = "06d331bc-9610-40d0-b881-ef5e9883ec70"

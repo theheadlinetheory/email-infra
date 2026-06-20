@@ -9,10 +9,10 @@ import requests
 import sys
 import os
 
-sys.path.insert(0, os.path.dirname(__file__))
-from setup import (
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from clients.smartlead import (
     sl_list_accounts, sl_tag_account, sl_internal_headers,
-    SMARTLEAD_API, SMARTLEAD_KEY, SMARTLEAD_INTERNAL_API
+    SMARTLEAD_API, SMARTLEAD_KEY, SMARTLEAD_INTERNAL_API,
 )
 
 

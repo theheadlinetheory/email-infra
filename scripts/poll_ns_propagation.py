@@ -10,11 +10,11 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 # Add project root to path for imports
-sys.path.insert(0, str(Path(__file__).parent))
+sys.path.insert(0, str(Path(__file__).parent.parent))
 from dotenv import load_dotenv
-load_dotenv(Path(__file__).parent / ".env")
+load_dotenv(Path(__file__).parent.parent / ".env")
 
-from setup import zm_connect_domains, zm_list_domains, zm_get_workspace_id
+from clients.zapmail import zm_connect_domains, zm_list_domains, zm_get_workspace_id
 
 DOMAINS = [
     "gotheheadlinetheory.info",

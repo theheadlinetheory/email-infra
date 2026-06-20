@@ -14,36 +14,21 @@ import threading
 from datetime import datetime, timedelta
 from pathlib import Path
 
+from clients.smartlead import (
+    sl_set_warmup, sl_list_accounts, sl_find_or_create_tag, sl_tag_accounts_bulk,
+    sl_get_all_tags, sl_update_account, sl_verify_warmup, sl_dedup_check,
+    SMARTLEAD_API, SMARTLEAD_KEY, SMARTLEAD_JWT,
+)
+from clients.zapmail import (
+    zm_connect_domains, zm_create_mailboxes, zm_list_mailboxes, zm_set_forwarding,
+    zm_create_domain_tag, zm_assign_domain_tag, zm_list_domain_tags,
+    zm_export_mailboxes, zm_find_domain, zm_buy_addon_mailboxes,
+)
+from clients.registrars import set_nameservers_for_domain
 from setup import (
-    set_nameservers_for_domain,
-    zm_connect_domains,
-    zm_create_mailboxes,
-    zm_list_mailboxes,
-    zm_set_forwarding,
-    zm_create_domain_tag,
-    zm_assign_domain_tag,
-    zm_list_domain_tags,
-    zm_export_mailboxes,
-    zm_find_domain,
-    zm_buy_addon_mailboxes,
-    generate_mailbox_specs,
-    sl_set_warmup,
-    sl_list_accounts,
-    sl_find_or_create_tag,
-    sl_tag_accounts_bulk,
-    sl_get_all_tags,
-    sl_update_account,
-    sl_verify_warmup,
-    sl_dedup_check,
-    export_for_sheet,
-    SMARTLEAD_API,
-    SMARTLEAD_KEY,
-    SMARTLEAD_JWT,
-    GCAL_CALENDAR_ID,
-    GCAL_ROTATION_WEEKS,
-    GOOGLE_CLIENT_ID,
-    GOOGLE_CLIENT_SECRET,
-    GOOGLE_REFRESH_TOKEN,
+    generate_mailbox_specs, export_for_sheet,
+    GCAL_CALENDAR_ID, GCAL_ROTATION_WEEKS,
+    GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, GOOGLE_REFRESH_TOKEN,
 )
 from zapmail_ops import (
     zm_update_mailboxes,

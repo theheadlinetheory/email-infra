@@ -14,12 +14,12 @@ import os
 import time
 import requests
 
-sys.path.insert(0, os.path.dirname(__file__))
-from setup import (
-    sl_list_accounts, sl_gql, sl_tag_account,
-    SMARTLEAD_API, SMARTLEAD_KEY, SMARTLEAD_JWT,
-    SMARTLEAD_INTERNAL_API, sl_internal_headers, log,
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from clients.smartlead import (
+    sl_list_accounts, sl_gql, sl_tag_account, sl_internal_headers,
+    SMARTLEAD_API, SMARTLEAD_KEY, SMARTLEAD_JWT, SMARTLEAD_INTERNAL_API,
 )
+from setup import log
 
 GROUP_A_TAG = 395387
 

@@ -21,13 +21,14 @@ from datetime import datetime
 from dotenv import load_dotenv
 load_dotenv(os.path.join(os.path.dirname(__file__), ".env"))
 
-sys.path.insert(0, os.path.dirname(__file__))
-from setup import (
-    zm_list_domains, zm_export_mailboxes,
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from clients.smartlead import (
     sl_list_accounts, sl_get_all_tags, sl_find_or_create_tag,
-    sl_tag_accounts_bulk, sl_tag_account, sl_set_warmup, log,
+    sl_tag_accounts_bulk, sl_tag_account, sl_set_warmup,
     SMARTLEAD_API, SMARTLEAD_KEY,
 )
+from clients.zapmail import zm_list_domains, zm_export_mailboxes
+from setup import log
 import requests
 
 # ── Config ──

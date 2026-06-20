@@ -13,15 +13,15 @@ from dotenv import load_dotenv
 load_dotenv(os.path.join(os.path.dirname(__file__), ".env"))
 
 import db as store
-from setup import (
+from clients.smartlead import (
+    sl_list_accounts, sl_get_all_tags, sl_find_or_create_tag, sl_tag_accounts_bulk,
+    SMARTLEAD_API, SMARTLEAD_KEY,
+)
+from clients.zapmail import (
     zm_connect_domain_single, zm_list_domains, zm_create_mailboxes,
     zm_buy_addon_mailboxes, zm_export_mailboxes, zm_put, zm_get,
-    sl_list_accounts, sl_get_all_tags, sl_find_or_create_tag,
-    sl_tag_accounts_bulk,
-    SMARTLEAD_API, SMARTLEAD_KEY,
-    PROFILE_PHOTO_URL, ACQUISITION_PHOTO_URL, ACQUISITION_PHOTO_URLS,
-    log,
 )
+from setup import PROFILE_PHOTO_URL, ACQUISITION_PHOTO_URL, ACQUISITION_PHOTO_URLS, log
 import requests
 
 # Mailbox specs per sender

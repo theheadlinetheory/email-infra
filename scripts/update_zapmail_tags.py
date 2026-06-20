@@ -5,7 +5,9 @@ from dotenv import load_dotenv
 
 load_dotenv(os.path.join(os.path.dirname(__file__), ".env"))
 
-from setup import zm_list_domains, zm_list_domain_tags, zm_create_domain_tag, zm_assign_domain_tag
+import sys, os
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from clients.zapmail import zm_list_domains, zm_list_domain_tags, zm_create_domain_tag, zm_assign_domain_tag
 
 WORKSPACE_KEY = "06d331bc-9610-40d0-b881-ef5e9883ec70"
 TARGET_TAG = "Kay's Landscaping 2"

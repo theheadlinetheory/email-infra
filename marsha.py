@@ -222,9 +222,9 @@ SMARTLEAD_JWT = os.environ.get("SMARTLEAD_JWT", "")
 GQL_URL = os.environ.get("SMARTLEAD_GQL", "https://fe-gql.smartlead.ai/v1/graphql")
 SL_BASE = "https://server.smartlead.ai/api"
 
-from setup import _RateLimiter
-_sl_rest_limiter = _RateLimiter(max_requests=180, window_seconds=60)
-_sl_gql_limiter = _RateLimiter(max_requests=300, window_seconds=60)
+from clients.smartlead import RateLimiter
+_sl_rest_limiter = RateLimiter(max_requests=550, window_seconds=60)
+_sl_gql_limiter = RateLimiter(max_requests=550, window_seconds=60)
 
 
 def _gql_tagged_ids(tag_id):

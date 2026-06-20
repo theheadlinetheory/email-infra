@@ -26,21 +26,16 @@ if env_path.exists():
 
 import db as store
 store._CACHE_WRITE_ENABLED = True
-from setup import sl_gql, _RateLimiter, SMARTLEAD_GQL, SMARTLEAD_JWT
+from clients.smartlead import (
+    RateLimiter, sl_gql, sl_internal_headers,
+    SMARTLEAD_API, SMARTLEAD_KEY, SMARTLEAD_INTERNAL_API, SMARTLEAD_GQL, SMARTLEAD_JWT,
+)
 from tag_utils import parse_group_tag, get_group_tag_from_account
 
-SMARTLEAD_API = "https://server.smartlead.ai/api/v1"
-SMARTLEAD_INTERNAL_API = "https://server.smartlead.ai/api"
-SMARTLEAD_KEY = os.environ.get("SMARTLEAD_API_KEY", "")
-
-_rate = _RateLimiter(max_requests=550, window_seconds=60)
+_rate = RateLimiter(max_requests=550, window_seconds=60)
 
 CRM_SUPABASE_URL = os.environ.get("CRM_SUPABASE_URL", "")
 CRM_SUPABASE_KEY = os.environ.get("CRM_SUPABASE_KEY", "")
-
-
-def sl_internal_headers():
-    return {"Authorization": f"Bearer {SMARTLEAD_JWT}", "Content-Type": "application/json"}
 
 
 def fetch_all_accounts():
