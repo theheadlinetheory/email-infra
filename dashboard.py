@@ -66,6 +66,10 @@ from health import (
     parse_rate, calculate_health_score, group_accounts_by_domain,
     get_health_metrics, get_warmup_start_dates,
 )
+from cache import (
+    configure_sync, start_sync_thread, invalidate_cache,
+    patch_campaign_cache_assign, patch_campaign_cache_unassign,
+)
 
 SCRIPT_DIR = Path(__file__).parent
 ENV_PATH = SCRIPT_DIR / ".env"
@@ -338,11 +342,6 @@ def assign_accounts_to_client(account_ids, client_id, old_client_id=None,
 
 
 
-
-# --- Background SmartLead → Supabase sync ---
-
-_SYNC_INTERVAL = 120  # seconds between sync cycles
-_sync_running = False  # prevent overlapping syncs
 
 
 def _compute_overview():
@@ -862,93 +861,6 @@ def _check_inbox_group_drift(overview: dict):
     if drift_count:
         print(f"[drift] Detected drift in {drift_count} group(s)")
 
-
-def _sync_smartlead_data():
-    """Fetch all SmartLead data and write to Supabase cache."""
-    global _sync_running
-    if _sync_running:
-        return
-    _sync_running = True
-    try:
-        print(f"[sync] Starting SmartLead → Supabase sync at {datetime.now().strftime('%H:%M:%S')}")
-        overview = _compute_overview()
-        clients = overview.get("clients", [])
-        new_count = len(clients)
-
-        # Merge acquisition groups into overview (sync.py does this natively)
-        try:
-            acq_data = _compute_acquisition()
-            if acq_data.get("total_groups", 0) > 0:
-                overview["acquisition_groups"] = acq_data.get("groups", [])
-                store.cache_set("acquisition", acq_data)
-                print(f"[sync] Cached {acq_data['total_groups']} acquisition groups")
-        except Exception as e:
-            print(f"[sync] Error computing acquisition: {e}")
-        if "acquisition_groups" not in overview:
-            overview["acquisition_groups"] = []
-        if "generic_groups" not in overview:
-            overview["generic_groups"] = []
-
-        existing, _ = store.cache_get("overview_v2")
-        existing_count = len((existing or {}).get("clients", [])) if existing else 0
-
-        should_cache = (new_count >= 8 and new_count >= existing_count) or (existing_count == 0 and new_count > 0)
-        if should_cache:
-            store.cache_set("overview_v2", overview)
-            print(f"[sync] Cached overview — {new_count} clients (was {existing_count})")
-        else:
-            print(f"[sync] SKIPPING cache write — only {new_count} clients vs {existing_count} in cache (need >= 8, likely partial sync)")
-
-        # Pre-cache client accounts for each client
-        for cl in overview.get("clients", []):
-            cl_id = cl.get("id")
-            if not cl_id:
-                continue
-            try:
-                cl_data = _compute_client_accounts(cl_id)
-                store.cache_set(f"client_accounts_{cl_id}", cl_data)
-            except Exception as e:
-                print(f"[sync] Error caching client {cl.get('name')}: {e}")
-
-        print(f"[sync] Sync complete at {datetime.now().strftime('%H:%M:%S')} — "
-              f"{len(overview.get('clients', []))} clients cached")
-
-        # Drift detection: compare Supabase inbox_groups against live SmartLead state
-        try:
-            _check_inbox_group_drift(overview)
-        except Exception as e:
-            print(f"[sync] Drift check error: {e}")
-    except Exception as e:
-        print(f"[sync] Sync error: {e}")
-    finally:
-        _sync_running = False
-
-
-def _sync_loop():
-    """Background loop that syncs SmartLead data every _SYNC_INTERVAL seconds."""
-    while True:
-        try:
-            _sync_smartlead_data()
-        except Exception as e:
-            print(f"[sync] Loop error: {e}")
-        # Also sync Spaceship → Sheet on each cycle
-        try:
-            sync_spaceship_to_sheet()
-        except Exception as e:
-            print(f"[sync] Spaceship sync error: {e}")
-        time.sleep(_SYNC_INTERVAL)
-
-
-def start_sync_thread():
-    """Start the background sync as a daemon thread."""
-    t = threading.Thread(target=_sync_loop, daemon=True, name="smartlead-sync")
-    t.start()
-    return t
-
-
-def invalidate_cache():
-    """Force an immediate re-sync (call after mutations like delete/add)."""
-    threading.Thread(target=_sync_smartlead_data, daemon=True, name="cache-invalidate").start()
 
 
 # --- Spaceship → Sheet sync ---
@@ -1775,30 +1687,6 @@ def api_acquisition_campaigns():
     return {"campaigns": acq_campaigns}
 
 
-def _patch_campaign_cache_assign(campaign_id, campaign_name, group_accounts):
-    """Optimistically add accounts to campaign cache after successful assign."""
-    camp_info = {"id": campaign_id, "name": campaign_name, "status": "ACTIVE"}
-    for a in group_accounts:
-        email = a.get("from_email", "")
-        if not email:
-            continue
-        _global_campaign_counts["data"][email] = _global_campaign_counts["data"].get(email, 0) + 1
-        _global_campaign_details["data"].setdefault(email, []).append(camp_info)
-
-
-def _patch_campaign_cache_unassign(campaign_id, group_accounts):
-    """Optimistically remove accounts from campaign cache after successful unassign."""
-    for a in group_accounts:
-        email = a.get("from_email", "")
-        if not email:
-            continue
-        if email in _global_campaign_counts["data"]:
-            _global_campaign_counts["data"][email] = max(0, _global_campaign_counts["data"][email] - 1)
-        if email in _global_campaign_details["data"]:
-            _global_campaign_details["data"][email] = [
-                c for c in _global_campaign_details["data"][email] if c["id"] != campaign_id
-            ]
-
 
 def api_assign_group_campaign(body):
     """Assign a group's accounts to a campaign (or unassign from one).
@@ -1847,7 +1735,8 @@ def api_assign_group_campaign(body):
             if r.status_code == 200:
                 # Optimistically patch campaign caches instead of invalidating
                 # (avoids slow re-fetch that often hits rate limits)
-                _patch_campaign_cache_assign(campaign_id, campaign_name or "", group_accounts)
+                patch_campaign_cache_assign(campaign_id, campaign_name or "", group_accounts,
+                                            _global_campaign_counts["data"], _global_campaign_details["data"])
                 store.log_inbox_events([{
                     "account_id": a["id"], "email": a.get("from_email", ""),
                     "event_type": "campaign_assign",
@@ -1876,7 +1765,8 @@ def api_assign_group_campaign(body):
                 continue
             break
         if r.status_code == 200:
-            _patch_campaign_cache_unassign(campaign_id, group_accounts)
+            patch_campaign_cache_unassign(campaign_id, group_accounts,
+                                          _global_campaign_counts["data"], _global_campaign_details["data"])
             store.log_inbox_events([{
                 "account_id": a["id"], "email": a.get("from_email", ""),
                 "event_type": "campaign_unassign",
@@ -4410,6 +4300,13 @@ def _deferred_init():
         else:
             print("Infrastructure monitor DISABLED (Render free tier)", flush=True)
 
+        configure_sync(
+            _compute_overview,
+            _compute_acquisition,
+            _compute_client_accounts,
+            sync_spaceship_to_sheet,
+            _check_inbox_group_drift,
+        )
         start_sync_thread()
         print("SmartLead + Spaceship background sync started (every 2 minutes)", flush=True)
 
