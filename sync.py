@@ -33,7 +33,7 @@ SMARTLEAD_API = "https://server.smartlead.ai/api/v1"
 SMARTLEAD_INTERNAL_API = "https://server.smartlead.ai/api"
 SMARTLEAD_KEY = os.environ.get("SMARTLEAD_API_KEY", "")
 
-_rate = _RateLimiter(max_requests=180, window_seconds=60)
+_rate = _RateLimiter(max_requests=550, window_seconds=60)
 
 CRM_SUPABASE_URL = os.environ.get("CRM_SUPABASE_URL", "")
 CRM_SUPABASE_KEY = os.environ.get("CRM_SUPABASE_KEY", "")
@@ -445,7 +445,7 @@ def fetch_acq_campaign_stats(progress_cb=None):
         stats.append({
             "id": cid, "name": camp["name"], "status": camp.get("status", ""),
             "accounts": acct_count,
-            "total_leads": total_leads_count, "completed": total_sent,
+            "total_leads": total_leads_count, "completed": unique_sent,
             "remaining": total_leads_count - unique_sent,
             "total_sent": total_sent, "total_opened": total_opened,
             "total_replied": total_replied, "total_bounced": total_bounced,

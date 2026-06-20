@@ -305,7 +305,7 @@ def _refresh_campaigns(data, req, _time):
                     "total_replied": int(ad.get("reply_count", 0)),
                     "total_bounced": int(ad.get("bounce_count", 0)),
                     "total_leads": total_count,
-                    "completed": sent_count,
+                    "completed": unique_sent,
                     "remaining": total_count - unique_sent,
                 }
                 stats_updates[cid] = stat
