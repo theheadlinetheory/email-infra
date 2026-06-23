@@ -4136,6 +4136,47 @@ function _bulkAutoRenew(enabled) {
     }).catch(function(e) { _domainBulkBusy = false; alert('Error: ' + e); });
 }
 
+function _syncSpaceshipToDB() {
+    var btn = document.getElementById('sync-spaceship-db-btn');
+    if (!btn) return;
+    btn.disabled = true;
+    btn.textContent = 'Syncing...';
+    btn.style.opacity = '0.6';
+    fetch('/api/domains/sync-spaceship' + _authQs(), {
+        method: 'POST',
+        headers: Object.assign({ 'Content-Type': 'application/json' }, _authHeaders()),
+        body: '{}'
+    }).then(function(r) { return r.json(); }).then(function(d) {
+        btn.disabled = false;
+        btn.style.opacity = '1';
+        if (d.error) {
+            btn.textContent = 'Sync Failed';
+            btn.style.borderColor = '#ef4444';
+            alert('Sync error: ' + d.error);
+        } else if (d.added > 0) {
+            btn.textContent = 'Added ' + d.added + ' domains!';
+            btn.style.borderColor = '#22c55e';
+            btn.style.color = '#6ee7b7';
+            _domainsData = null;
+            renderDomainsTab();
+        } else {
+            btn.textContent = 'All synced ✓';
+            btn.style.borderColor = '#22c55e';
+            btn.style.color = '#6ee7b7';
+        }
+        setTimeout(function() {
+            btn.textContent = 'Sync Spaceship → DB';
+            btn.style.borderColor = '#a855f7';
+            btn.style.color = '#d8b4fe';
+        }, 3000);
+    }).catch(function(e) {
+        btn.disabled = false;
+        btn.style.opacity = '1';
+        btn.textContent = 'Sync Failed';
+        alert('Error: ' + e);
+    });
+}
+
 function _syncRegistrars() {
     if (_domainSyncing) return;
     _domainSyncing = true;
@@ -4243,7 +4284,8 @@ function renderDomainsTab() {
     });
     fhtml += '</div>';
     fhtml += '<div><input id="domain-search" type="text" placeholder="Search domains..." value="' + esc(f.search) + '" oninput="_domainsFilter.search=this.value.toLowerCase();renderDomainsTab()" style="padding:6px 12px;font-size:12px;border-radius:6px;border:1px solid #334155;background:#0f1117;color:#e2e8f0;width:200px;"></div>';
-    fhtml += '<button id="sync-registrars-btn" onclick="_syncRegistrars()" style="padding:6px 14px;font-size:12px;border-radius:6px;border:1px solid #3b82f6;background:#1e3a5f;color:#93c5fd;cursor:pointer;margin-left:auto;">' + (noExpiry > 0 ? 'Sync Registrars (' + noExpiry + ' missing)' : 'Sync Registrars') + '</button>';
+    fhtml += '<button id="sync-spaceship-db-btn" onclick="_syncSpaceshipToDB()" style="padding:6px 14px;font-size:12px;border-radius:6px;border:1px solid #a855f7;background:#3b0764;color:#d8b4fe;cursor:pointer;margin-left:auto;">Sync Spaceship → DB</button>';
+    fhtml += '<button id="sync-registrars-btn" onclick="_syncRegistrars()" style="padding:6px 14px;font-size:12px;border-radius:6px;border:1px solid #3b82f6;background:#1e3a5f;color:#93c5fd;cursor:pointer;">' + (noExpiry > 0 ? 'Sync Registrars (' + noExpiry + ' missing)' : 'Sync Registrars') + '</button>';
     fhtml += '</div>';
     document.getElementById('domains-filters').innerHTML = fhtml;
 

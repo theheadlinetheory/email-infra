@@ -52,7 +52,7 @@ from routes.campaigns import (
     api_inbox_campaigns, api_remove_from_campaign, api_remove_from_all_campaigns,
 )
 from routes.domains import (
-    sync_spaceship_to_sheet,
+    sync_spaceship_to_sheet, sync_spaceship_domains,
     api_zapmail, api_domains, api_zapmail_sync,
     api_wallet, api_domain_inventory, api_domains_list,
     api_aging_pool, api_aging_pool_add, api_aging_pool_activate,
@@ -564,6 +564,12 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 return results
             result = _bulk_toggle()
             self._json_response(result)
+        elif path == "/api/domains/sync-spaceship":
+            from routes.domains import _last_spaceship_sync
+            import routes.domains as _rd
+            _rd._last_spaceship_sync = 0.0
+            result = sync_spaceship_domains()
+            self._json_response(result or {"skipped": True})
         elif path == "/api/pipeline/new-client":
             result = api_pipeline_new_client(body)
             self._json_response(result, 400 if "error" in result else 200)

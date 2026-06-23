@@ -5,8 +5,7 @@ Extracted from dashboard.py. Depends on:
 - clients.registrars: list_domains, set_auto_renew, Spaceship, SPACESHIP_API
 - clients.zapmail: zm_list_domains
 - zapmail_ops: zm_get_wallet_balance, zm_get_subscriptions, zm_get_placement_results
-- sheets: get_all_master_domains, get_sheets_service, SHEET_ID, MASTER_TAB
-- db (as store): get_available_domains, get_all_domains, cache_get, cache_patch
+- db (as store): get_available_domains, get_all_domains, insert_domains_batch, cache_get, cache_patch
 - tag_utils: get_group_tag_from_account
 """
 
@@ -31,12 +30,6 @@ from zapmail_ops import (
     zm_get_wallet_balance,
     zm_get_subscriptions,
     zm_get_placement_results,
-)
-from sheets import (
-    get_all_master_domains,
-    get_service as get_sheets_service,
-    SHEET_ID,
-    MASTER_TAB,
 )
 
 
@@ -69,25 +62,25 @@ def spaceship_list_domains():
 
 
 # ---------------------------------------------------------------------------
-# Spaceship → Sheet sync
+# Spaceship → Supabase sync
 # ---------------------------------------------------------------------------
 
-def sync_spaceship_to_sheet():
-    """Add any Spaceship domains missing from the Google Sheet.
+def sync_spaceship_domains():
+    """Add any Spaceship domains missing from Supabase.
 
     Runs on every dashboard sync/load. Debounced to once per minute minimum.
+    Returns dict with sync results (for API responses) or None if skipped.
     """
     global _last_spaceship_sync
     now = time.time()
     if now - _last_spaceship_sync < _SPACESHIP_MIN_INTERVAL:
-        return
+        return None
     _last_spaceship_sync = now
 
     try:
         if not Spaceship.is_configured():
-            return
+            return {"error": "Spaceship API not configured"}
 
-        # Get all Spaceship domains
         all_ss = []
         skip = 0
         ss_headers = Spaceship._headers()
@@ -102,51 +95,51 @@ def sync_spaceship_to_sheet():
             if len(items) < 100:
                 break
 
-        ss_map = {d["name"]: d for d in all_ss}
+        ss_names = {d["name"] for d in all_ss}
 
-        # Get sheet domains
-        _, sheet_domains = get_all_master_domains()
-        sheet_names = set(d["domain"].lower().strip() for d in sheet_domains)
+        db_domains = store.get_all_domains()
+        db_names = {d["domain"].lower().strip() for d in db_domains}
 
-        # Find missing
-        missing = sorted(set(ss_map.keys()) - sheet_names)
+        missing = sorted(ss_names - db_names)
         if not missing:
-            return
+            return {"added": 0, "total_spaceship": len(ss_names), "total_db": len(db_names)}
 
-        # Check Zapmail for status
         try:
             zm_domains = zm_list_domains()
-            zm_names = set(d.get("domain", "") for d in zm_domains)
+            zm_names = {d.get("domain", "") for d in zm_domains}
         except Exception:
             zm_names = set()
 
-        # Build rows: Domain | Status | Provider | Client | Pool
         rows = []
         for domain in missing:
             in_zapmail = domain in zm_names
             is_branded = "headlinetheory" in domain
 
-            status = "In use" if in_zapmail else "Available"
-            pool = "Acquisition" if is_branded else "Client"
+            rows.append({
+                "domain": domain,
+                "status": "in_use" if in_zapmail else "available",
+                "provider": "spaceship",
+                "client": "",
+                "pool": "acquisition" if is_branded else "client",
+            })
 
-            rows.append([domain, status, "Spaceship", "", pool])
+        store.insert_domains_batch(rows)
 
-        # Append to sheet
-        service = get_sheets_service()
-        service.spreadsheets().values().append(
-            spreadsheetId=SHEET_ID,
-            range=f"{MASTER_TAB}!A1",
-            valueInputOption="RAW",
-            insertDataOption="INSERT_ROWS",
-            body={"values": rows},
-        ).execute()
+        available = sum(1 for r in rows if r["status"] == "available")
+        in_use = sum(1 for r in rows if r["status"] == "in_use")
+        print(f"[spaceship-sync] Added {len(rows)} domains to Supabase "
+              f"({available} available, {in_use} in use)")
 
-        print(f"[spaceship-sync] Added {len(rows)} domains to sheet "
-              f"({sum(1 for r in rows if r[1] == 'Available')} available, "
-              f"{sum(1 for r in rows if r[1] == 'In use')} in use)")
+        return {"added": len(rows), "available": available, "in_use": in_use,
+                "total_spaceship": len(ss_names), "total_db": len(db_names) + len(rows)}
 
     except Exception as e:
         print(f"[spaceship-sync] Error: {e}")
+        return {"error": str(e)}
+
+
+# Keep old name as alias for backward compat with cache.py callback
+sync_spaceship_to_sheet = sync_spaceship_domains
 
 
 # ---------------------------------------------------------------------------
