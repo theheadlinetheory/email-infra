@@ -507,7 +507,7 @@ function renderGeneric() {
         if (badgeText) badges += '<span class="acq-badge" style="background:#dbeafe;color:#1d4ed8;max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">' + esc(badgeText) + '</span>';
         else if (!oversized) badges += '<span class="acq-badge" style="background:#fef3c7;color:#92400e;">Reserve</span>';
         var warmupBar = '';
-        if (g.warmup_days != null && g.warmup_days < 16) {
+        if (g.warmup_days != null) {
             if (g.warmup_days < 14) {
                 var pct = Math.round(g.warmup_days / 14 * 100);
                 var remaining = 14 - g.warmup_days;
@@ -518,7 +518,7 @@ function renderGeneric() {
                         '<div style="height:100%;width:' + pct + '%;background:#f59e0b;border-radius:3px;transition:width 0.3s;"></div>' +
                     '</div></div>';
             } else {
-                warmupBar = '<div style="margin-top:8px;padding:0 4px;font-size:10px;color:#22c55e;">✓ Warmup done</div>';
+                warmupBar = '<div style="margin-top:8px;padding:0 4px;font-size:10px;color:#22c55e;">✓ Warmup complete</div>';
             }
         }
         var repBar = '';
@@ -826,6 +826,14 @@ var _PHASE_TO_STEP = {
 function _pipeGet() {
     try {
         var runs = JSON.parse(localStorage.getItem('_pipeRuns') || '[]');
+        var now = Date.now();
+        var STALE_MS = 6 * 60 * 60 * 1000;
+        // Purge stale cards: older than 6 hours and not completed
+        runs = runs.filter(function(r) {
+            if (r.status === 'completed') return true;
+            var updated = r.updated ? new Date(r.updated).getTime() : (r.id || 0);
+            return (now - updated) < STALE_MS;
+        });
         var seen = {}, clean = [];
         for (var i = 0; i < runs.length; i++) {
             var lt = runs[i].letter;
