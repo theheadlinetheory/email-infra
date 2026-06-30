@@ -279,7 +279,7 @@ def build_overview(accounts, health, crm_names, campaign_map, health_today=None)
                     warmup_reputation = int(raw_rep[:-1])
                 except ValueError:
                     pass
-            if a.get("warmup_enabled"):
+            if (a.get("warmup_details") or {}).get("status") == "ACTIVE":
                 warmup_enabled_count += 1
             account_details.append({
                 "id": a.get("id"),
