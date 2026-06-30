@@ -508,19 +508,23 @@ function renderGeneric() {
         else if (!oversized) badges += '<span class="acq-badge" style="background:#fef3c7;color:#92400e;">Reserve</span>';
         var warmupBar = '';
         if (g.warmup_days != null) {
-            if (g.warmup_days < 14) {
-                var pct = Math.round(g.warmup_days / 14 * 100);
-                var remaining = 14 - g.warmup_days;
+            var realDays = g.warmup_days;
+            if (g.total_warmup_sent != null && g.accounts > 0) {
+                var sentPerAccount = g.total_warmup_sent / g.accounts;
+                var estimatedDays = Math.round(sentPerAccount / 15);
+                if (estimatedDays < realDays) realDays = estimatedDays;
+            }
+            if (realDays < 14) {
+                var pct = Math.round(realDays / 14 * 100);
+                var remaining = 14 - realDays;
                 warmupBar = '<div style="margin-top:8px;padding:0 4px;">' +
                     '<div style="display:flex;justify-content:space-between;font-size:10px;color:#94a3b8;margin-bottom:3px;">' +
-                        '<span>Warmup Day ' + g.warmup_days + '/14 (' + remaining + ' left)</span><span>' + pct + '%</span></div>' +
+                        '<span>Warmup Day ' + realDays + '/14 (' + remaining + ' left)</span><span>' + pct + '%</span></div>' +
                     '<div style="height:6px;background:#1e293b;border-radius:3px;overflow:hidden;">' +
                         '<div style="height:100%;width:' + pct + '%;background:#f59e0b;border-radius:3px;transition:width 0.3s;"></div>' +
                     '</div></div>';
-            } else if (g.avg_warmup_reputation != null) {
-                warmupBar = '<div style="margin-top:8px;padding:0 4px;font-size:10px;color:#22c55e;">✓ Warmup complete</div>';
             } else {
-                warmupBar = '<div style="margin-top:8px;padding:0 4px;font-size:10px;color:#f59e0b;">⏳ Warmup pending</div>';
+                warmupBar = '<div style="margin-top:8px;padding:0 4px;font-size:10px;color:#22c55e;">✓ Warmup complete</div>';
             }
         }
         var repBar = '';
