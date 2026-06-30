@@ -9,6 +9,7 @@ Usage:
 
 import json
 import os
+import re
 import sys
 import time
 import requests
@@ -264,7 +265,7 @@ def build_overview(accounts, health, crm_names, campaign_map, health_today=None)
                     camps[cid] = {"id": cid, "name": c["name"], "status": c.get("status", ""), "accounts": 0}
                 camps[cid]["accounts"] += 1
         domains = set(a.get("from_email", "").split("@")[-1] for a in accts if a.get("from_email"))
-        warmup_sent_total = 0
+        warmup_enabled_count = 0
         account_details = []
         for a in accts:
             email = a.get("from_email", "")
@@ -278,7 +279,8 @@ def build_overview(accounts, health, crm_names, campaign_map, health_today=None)
                     warmup_reputation = int(raw_rep[:-1])
                 except ValueError:
                     pass
-            warmup_sent_total += (a.get("warmup_details") or {}).get("total_sent_count", 0) or 0
+            if a.get("warmup_enabled"):
+                warmup_enabled_count += 1
             account_details.append({
                 "id": a.get("id"),
                 "email": email,
@@ -301,7 +303,7 @@ def build_overview(accounts, health, crm_names, campaign_map, health_today=None)
             "avg_bounce_rate": round(sum(bounce_rates) / len(bounce_rates), 1) if bounce_rates else None,
             "avg_reply_rate": round(sum(reply_rates) / len(reply_rates), 1) if reply_rates else None,
             "avg_warmup_reputation": round(sum(rep_values) / len(rep_values), 1) if rep_values else None,
-            "total_warmup_sent": warmup_sent_total,
+            "warmup_enabled_pct": round(warmup_enabled_count / len(accts) * 100) if accts else 0,
             "total_sent": total_sent,
             "daily_sent": daily_sent,
             "daily_capacity": len(accts) * 15,

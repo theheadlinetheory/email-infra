@@ -508,18 +508,15 @@ function renderGeneric() {
         else if (!oversized) badges += '<span class="acq-badge" style="background:#fef3c7;color:#92400e;">Reserve</span>';
         var warmupBar = '';
         if (g.warmup_days != null) {
-            var realDays = g.warmup_days;
-            if (g.total_warmup_sent != null && g.accounts > 0) {
-                var sentPerAccount = g.total_warmup_sent / g.accounts;
-                var estimatedDays = Math.round(sentPerAccount / 15);
-                if (estimatedDays < realDays) realDays = estimatedDays;
-            }
-            if (realDays < 14) {
-                var pct = Math.round(realDays / 14 * 100);
-                var remaining = 14 - realDays;
+            var warmupOn = g.warmup_enabled_pct == null || g.warmup_enabled_pct > 50;
+            if (!warmupOn) {
+                warmupBar = '<div style="margin-top:8px;padding:0 4px;font-size:10px;color:#ef4444;">✗ Warmup not enabled</div>';
+            } else if (g.warmup_days < 14) {
+                var pct = Math.round(g.warmup_days / 14 * 100);
+                var remaining = 14 - g.warmup_days;
                 warmupBar = '<div style="margin-top:8px;padding:0 4px;">' +
                     '<div style="display:flex;justify-content:space-between;font-size:10px;color:#94a3b8;margin-bottom:3px;">' +
-                        '<span>Warmup Day ' + realDays + '/14 (' + remaining + ' left)</span><span>' + pct + '%</span></div>' +
+                        '<span>Warmup Day ' + g.warmup_days + '/14 (' + remaining + ' left)</span><span>' + pct + '%</span></div>' +
                     '<div style="height:6px;background:#1e293b;border-radius:3px;overflow:hidden;">' +
                         '<div style="height:100%;width:' + pct + '%;background:#f59e0b;border-radius:3px;transition:width 0.3s;"></div>' +
                     '</div></div>';
