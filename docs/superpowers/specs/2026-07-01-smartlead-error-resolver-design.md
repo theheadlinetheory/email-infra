@@ -32,11 +32,30 @@ never guessed at.
 
 ## Run model
 
-- **On-demand skill**, invoked by Aidan in a Claude Code session.
-- Works through everything to completion, then presents escalations **in-session**
-  via an approval prompt. No async Slack loop.
-- The core engine is written so a future cron entry point could reuse it unchanged,
-  but that is not built now (YAGNI).
+Two entry points share one engine:
+
+**A. On-demand skill** (`/fix-smartlead`) — invoked by Aidan in a Claude Code
+session; presents escalations in-session via an approval prompt. Built first.
+
+**B. Autonomous cron via Marsha** (the target end-state, decided 2026-07-02) —
+Marsha is the watchdog/voice, the resolver is its "hands":
+- Marsha's scan detects flagged inboxes → resolver classifies idle vs live
+  (via the fail-safe endpoints).
+- **Auto-fix lane (no approval):** idle/unused inboxes only — stale-warmup swaps
+  and OAuth reconnects where the Zapmail source is healthy. Zero live-client risk.
+- **Approval lane (async 👍/❌ in #marsha):** every LIVE-campaign swap (briefly
+  removes an inbox from an active campaign), all deletions (source-gone / suspended
+  / abuse domains), and any unknown error type. Approved items execute on the next
+  run — mirrors the reaction-approval pipeline already proven in the CRM Support and
+  Money Ops agents.
+- **Report:** each run posts a crisp outcome to #marsha ("fixed N, reconnected M,
+  K awaiting approval, C campaigns need reallocation") — replacing Marsha's current
+  low-signal reporting. This is effectively a **Marsha reboot around action +
+  reporting**, not a bolt-on; Marsha stays paused until rebuilt.
+
+**Blocking gaps for full autonomy (no working API yet — capture from the UIs):**
+lead **reallocation** and **Zapmail mailbox-deprovision**. Until captured, the
+report nudges Aidan to do these manually rather than closing the loop.
 
 ## Autonomy boundary
 
