@@ -54,7 +54,9 @@ For each flagged account, cross-reference the SmartLead error with Zapmail state
 |---|-----------|-----------|--------|----------|
 | 1 | Domain **not in Zapmail**, OR in Zapmail with **0 mailboxes** | Source deleted/expired | Queue for deletion | **Escalate** (never auto-delete) |
 | 2 | `invalid_grant` / SMTP fail, but domain + mailbox **ACTIVE in Zapmail** | Stale OAuth grant | Re-export existing mailbox from Zapmail → verify SMTP recovers | **Auto-fix** |
-| 3 | `Mail service not enabled`, mailbox **ACTIVE & healthy** in Zapmail | Warmup block (stale or Gmail-side) | Re-save warmup → wait a cycle → verify | **Auto-fix**, then **escalate** if it persists |
+| 3 | `Mail service not enabled`, mailbox **ACTIVE & healthy** in Zapmail | **Stale warmup record** (created at setup, permanently stuck `is_warmup_blocked:true`; old word-word key) — NOT a Google-side block | Delete SmartLead row → re-export from Zapmail (fresh account, no warmup record) → enable warmup fresh (new unblocked record) → restore tags; **campaign-preserving** if live | **Auto-fix** (destructive; campaign-safe path for live) |
+
+**Root cause of `Mail service not enabled` (established 2026-07-01):** The block lives on the warmup record, not the Google mailbox. Verified: (a) affected accounts send client campaigns fine — it's warmup-only; (b) toggling warmup off/on reuses the same stuck record (block persists); (c) no REST `delete-warmup` or GraphQL warmup mutation exists; (d) a *fresh* account via delete+re-export, then `sl_set_warmup`, gets a new record with `is_warmup_blocked:false`. So the only fix is to recreate the account+warmup record. Plain re-export alone does NOT fix it (it reconnects the same row + keeps the stale warmup).
 | 4 | Any error **not in this taxonomy** | Unknown | Do not guess | **Escalate** |
 
 ## Per-inbox repair ladder (exhaust, then escalate)
@@ -95,10 +97,22 @@ tag set it had before the issue — captured, restored, and asserted.
 
 ## Safety gates
 
-- **Active campaigns:** any account attached to an active campaign is flagged before
-  any disruptive action. Deletes escalate regardless; reconnect/warmup are
-  non-disruptive so they proceed. (Observed: all 236 flagged accounts on 2026-07-01
-  had `campaign_count == 0`.)
+- **FAIL-SAFE ENDPOINTS (critical).** The `/email-accounts/` list fields
+  `campaign_count`, `is_connected_to_campaign`, and `warmup_details.total_sent_count`
+  are UNRELIABLE — on 2026-07-01, **72/72** accounts reading `campaign_count==0` were
+  actually in ACTIVE campaigns. NEVER gate a destructive action on those fields.
+  Authoritative sources: `sync.fetch_campaign_accounts()` (enumerates `/campaigns` +
+  `/campaigns/{id}/email-accounts`) for membership, and `sync.fetch_health_metrics()`
+  (name-wise-health-metrics) for real send activity. Classify idle-vs-live from these
+  before deleting/re-exporting anything.
+- **Warmup must ALWAYS be on**, even for accounts actively sending campaigns. A warmup
+  block is never acceptable to leave. So the `Mail service not enabled` fix
+  (delete+re-export+enable-warmup) runs even on live accounts — via the
+  campaign-preserving path.
+- **Campaign-preserving re-export (live accounts):** snapshot authoritative membership
+  + tags → delete → re-export → enable warmup → restore tags → re-add to original
+  campaign(s) → reallocate inboxes (so lead threads transfer). Small batches so each
+  inbox is out of its campaign only briefly. Idle accounts skip re-add/reallocate.
 - **Rate limits:** SmartLead enforces a 600 req/min account-wide cap; 429 is normal.
   All API loops cool down and retry, never abort. Pace bulk operations.
 - **Tags:** never touched except by the preservation subsystem above.
