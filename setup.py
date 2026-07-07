@@ -1236,19 +1236,11 @@ def run_pipeline(config, config_path):
                         log(f"  Matched SmartLead client: '{c['name']}' (ID: {sl_client_id})")
                         break
                 if not sl_client_id:
-                    slug = client.lower().replace("'", "").replace(" ", "").replace("&", "")
-                    cl_email = f"tht.{slug}.client@gmail.com"
-                    _sl_rest_limiter.wait()
-                    cr = requests.post(
-                        f"{SMARTLEAD_API}/client/save?api_key={SMARTLEAD_KEY}",
-                        json={"name": client, "email": cl_email, "password": "THTclient2026!"},
-                        timeout=30
-                    )
-                    if cr.status_code == 201:
-                        sl_client_id = cr.json().get("clientId")
-                        log(f"  Created SmartLead client: '{client}' (ID: {sl_client_id})")
-                    else:
-                        log(f"  Could not create SmartLead client: {cr.status_code} {cr.text[:200]}", "WARN")
+                    # No real client record yet — skip client_id (the group tag still tracks
+                    # this group). Never mint a tht.*.client@gmail.com placeholder; onboarding's
+                    # real-email record backfills client_id later.
+                    log(f"  No SmartLead client record for '{client}' — skipping client_id "
+                        f"assignment (group tag still applied).", "WARN")
             except Exception as e:
                 log(f"  SmartLead client lookup failed: {e}", "WARN")
 

@@ -552,15 +552,13 @@ def step_smartlead_tags(pipeline):
                     sl_client_id = c["id"]
                     break
             if not sl_client_id:
-                slug = client_name.lower().replace("'", "").replace(" ", "").replace("&", "")
-                cl_email = f"tht.{slug}.client@gmail.com"
-                cr = requests.post(
-                    f"{SMARTLEAD_API}/client/save?api_key={SMARTLEAD_KEY}",
-                    json={"name": client_name, "email": cl_email, "password": "THTclient2026!"},
-                    timeout=30,
+                # No real client record yet — skip client_id (the group tag still tracks
+                # this group). Never mint a tht.*.client@gmail.com placeholder; onboarding's
+                # real-email record backfills client_id later.
+                log.warning(
+                    "No SmartLead client record for '%s' — skipping client_id assignment "
+                    "(group tag still applied).", client_name
                 )
-                if cr.status_code == 201:
-                    sl_client_id = cr.json().get("clientId")
     except Exception as e:
         log.warning("SmartLead client lookup failed: %s", e)
 

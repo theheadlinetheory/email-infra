@@ -283,17 +283,11 @@ def build_pipeline_config(body: dict) -> dict:
                     sl_client_id = c["id"]
                     break
             if not sl_client_id:
-                slug = name.lower().replace("'", "").replace(" ", "").replace("&", "")
-                _sl_rate.wait()
-                cr = requests.post(
-                    f"{SMARTLEAD_API}/client/save",
-                    params={"api_key": SMARTLEAD_KEY},
-                    json={"name": name, "email": f"tht.{slug}.client@gmail.com",
-                          "password": "THTclient2026!"},
-                    timeout=30,
-                )
-                if cr.status_code == 201:
-                    sl_client_id = cr.json().get("clientId")
+                # No real client record yet — skip client_id (the group tag still tracks
+                # this group). Never mint a tht.*.client@gmail.com placeholder; onboarding's
+                # real-email record backfills client_id later.
+                print(f"[PIPELINE] No SmartLead client record for '{name}' — "
+                      "skipping client_id (group tag still applied).")
         except Exception as e:
             print(f"[PIPELINE] SmartLead client lookup failed: {e}")
 

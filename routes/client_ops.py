@@ -500,20 +500,13 @@ def transition_client_sse(params, write_fn):
                     sl_client_id = c["id"]
                     break
         if not sl_client_id:
-            slug = new_client_name.lower().replace("'", "").replace(" ", "").replace("&", "")
-            cl_email = f"tht.{slug}.client@gmail.com"
-            _sl_rate.wait()
-            cr = requests.post(
-                f"{SMARTLEAD_API}/client/save?api_key={SMARTLEAD_KEY}",
-                json={"name": new_client_name, "email": cl_email, "password": "THTclient2026!"},
-                timeout=30,
-            )
-            if cr.status_code == 201:
-                sl_client_id = cr.json().get("clientId")
-            else:
-                write_fn(event(1, "error", f"Failed to create client: {cr.status_code} {cr.text[:200]}"))
-                return
-        write_fn(event(1, "done"))
+            # No real client record yet — skip client_id (the group tag still tracks this
+            # group). Never mint a tht.*.client@gmail.com placeholder; onboarding's
+            # real-email record backfills client_id later.
+            write_fn(event(1, "done", f"No SmartLead client record for '{new_client_name}' — "
+                                      "skipping client_id (group tag still applied)."))
+        else:
+            write_fn(event(1, "done"))
     except Exception as e:
         write_fn(event(1, "error", str(e)))
         return
@@ -731,20 +724,13 @@ def assign_client_sse(params, write_fn):
                     sl_client_id = c["id"]
                     break
         if not sl_client_id:
-            slug = client_name.lower().replace("'", "").replace(" ", "").replace("&", "")
-            cl_email = f"tht.{slug}.client@gmail.com"
-            _sl_rate.wait()
-            cr = requests.post(
-                f"{SMARTLEAD_API}/client/save?api_key={SMARTLEAD_KEY}",
-                json={"name": client_name, "email": cl_email, "password": "THTclient2026!"},
-                timeout=30,
-            )
-            if cr.status_code == 201:
-                sl_client_id = cr.json().get("clientId")
-            else:
-                write_fn(event(1, "error", f"Failed to create client: {cr.status_code} {cr.text[:200]}"))
-                return
-        write_fn(event(1, "done"))
+            # No real client record yet — skip client_id (the group tag still tracks this
+            # group). Never mint a tht.*.client@gmail.com placeholder; onboarding's
+            # real-email record backfills client_id later.
+            write_fn(event(1, "done", f"No SmartLead client record for '{client_name}' — "
+                                      "skipping client_id (group tag still applied)."))
+        else:
+            write_fn(event(1, "done"))
     except Exception as e:
         write_fn(event(1, "error", str(e)))
         return
