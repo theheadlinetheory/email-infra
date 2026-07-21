@@ -25,12 +25,40 @@ SMARTLEAD_JWT = (
 
 EMAILS_PER_ACCOUNT_PER_DAY = 15
 
-GOOGLE_WARMUP = {
-    "warmup_enabled": True,
-    "total_warmup_per_day": 15,
-    "daily_rampup": 5,
-    "reply_rate_percentage": 40,
+# Warmup profiles per provider — editable from the dashboard (stored in the `state`
+# table under key "warmup_settings"). These are the fallback defaults.
+WARMUP_DEFAULTS = {
+    "google": {
+        "maxEmailPerDay": 15, "isRampupEnabled": True, "rampupValue": 5,
+        "warmupMinCount": 10, "warmupMaxCount": 15, "replyRate": 40,
+        "dailyReplyLimit": 15, "autoAdjustWarmup": False, "sendWarmupsOnlyOnWeekdays": False,
+    },
+    "microsoft": {
+        "maxEmailPerDay": 20, "isRampupEnabled": True, "rampupValue": 5,
+        "warmupMinCount": 3, "warmupMaxCount": 20, "replyRate": 35,
+        "dailyReplyLimit": 10, "autoAdjustWarmup": False, "sendWarmupsOnlyOnWeekdays": True,
+    },
 }
+
+
+def get_warmup_settings(provider="google"):
+    """Load the warmup profile for a provider from the DB (state table), falling back to
+    WARMUP_DEFAULTS. Only known keys are honored so a stale/partial save can't inject junk."""
+    provider = (provider or "google").lower()
+    if provider in ("outlook", "microsoft"):
+        provider = "microsoft"
+    elif provider not in WARMUP_DEFAULTS:
+        provider = "google"
+    profile = dict(WARMUP_DEFAULTS[provider])
+    try:
+        from db import get_state
+        saved = get_state("warmup_settings") or {}
+        prof = saved.get(provider) if isinstance(saved, dict) else None
+        if isinstance(prof, dict):
+            profile.update({k: prof[k] for k in profile if k in prof})
+    except Exception:
+        pass
+    return profile
 
 TAG_COLOR_PALETTE = [
     "#FF6B6B", "#FF8E72", "#FFA94D", "#FFD43B", "#A9E34B",
@@ -119,12 +147,20 @@ def sl_create_email_account(from_name, from_email, username, password,
     return r.json()
 
 
-def sl_set_warmup(account_id):
-    """Set warmup via internal save-warmup endpoint (full control over all settings)."""
+def sl_set_warmup(account_id, provider="google"):
+    """Set warmup via internal save-warmup endpoint (full control over all settings).
+    Uses the editable per-provider warmup profile (dashboard-configurable)."""
+    prof = get_warmup_settings(provider)
+    public_body = {
+        "warmup_enabled": True,
+        "total_warmup_per_day": prof["maxEmailPerDay"],
+        "daily_rampup": prof["rampupValue"],
+        "reply_rate_percentage": prof["replyRate"],
+    }
     def _public_warmup():
         sl_rest_limiter.wait()
         r = requests.post(sl_url(f"/email-accounts/{account_id}/warmup"),
-                          json=GOOGLE_WARMUP, timeout=30)
+                          json=public_body, timeout=30)
         return r.json()
     result = _api_retry(_public_warmup)
 
@@ -145,15 +181,15 @@ def sl_set_warmup(account_id):
         if warmup_key:
             body = {
                 "emailAccountId": str(account_id),
-                "maxEmailPerDay": 15,
-                "isRampupEnabled": True,
-                "rampupValue": 5,
-                "warmupMinCount": 10,
-                "warmupMaxCount": 15,
-                "replyRate": 40,
-                "dailyReplyLimit": 15,
-                "autoAdjustWarmup": False,
-                "sendWarmupsOnlyOnWeekdays": False,
+                "maxEmailPerDay": prof["maxEmailPerDay"],
+                "isRampupEnabled": prof["isRampupEnabled"],
+                "rampupValue": prof["rampupValue"],
+                "warmupMinCount": prof["warmupMinCount"],
+                "warmupMaxCount": prof["warmupMaxCount"],
+                "replyRate": prof["replyRate"],
+                "dailyReplyLimit": prof["dailyReplyLimit"],
+                "autoAdjustWarmup": prof["autoAdjustWarmup"],
+                "sendWarmupsOnlyOnWeekdays": prof["sendWarmupsOnlyOnWeekdays"],
                 "useCustomDomain": False,
                 "status": "ACTIVE",
                 "warmupKeyId": warmup_key,
