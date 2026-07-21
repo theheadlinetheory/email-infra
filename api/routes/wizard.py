@@ -1755,8 +1755,11 @@ def finalize_generic_group():
         remaining_ids = [aid for aid in found_ids if aid not in already_done]
         tagged = state.get("accounts_tagged", 0)
         warmed = state.get("accounts_warmed", 0)
-        warmup_body = {"warmup_enabled": True, "total_warmup_per_day": 15,
-                       "daily_rampup": 5, "reply_rate_percentage": 40}
+        _wprof = get_warmup_settings(_warmup_provider(state.get("provider", "google")))
+        warmup_body = {"warmup_enabled": True,
+                       "total_warmup_per_day": _wprof["maxEmailPerDay"],
+                       "daily_rampup": _wprof["rampupValue"],
+                       "reply_rate_percentage": _wprof["replyRate"]}
 
         if already_done:
             _log(f"Resuming: {len(already_done)} already done, {len(remaining_ids)} remaining")
@@ -1796,11 +1799,16 @@ def finalize_generic_group():
                 warmup_key = wd.json().get("message", {}).get("warmup_key_id", "")
             if warmup_key:
                 full_body = {
-                    "emailAccountId": str(acc_id), "maxEmailPerDay": 15,
-                    "isRampupEnabled": True, "rampupValue": 5,
-                    "warmupMinCount": 10, "warmupMaxCount": 15,
-                    "replyRate": 40, "dailyReplyLimit": 15,
-                    "autoAdjustWarmup": False, "sendWarmupsOnlyOnWeekdays": False,
+                    "emailAccountId": str(acc_id),
+                    "maxEmailPerDay": _wprof["maxEmailPerDay"],
+                    "isRampupEnabled": _wprof["isRampupEnabled"],
+                    "rampupValue": _wprof["rampupValue"],
+                    "warmupMinCount": _wprof["warmupMinCount"],
+                    "warmupMaxCount": _wprof["warmupMaxCount"],
+                    "replyRate": _wprof["replyRate"],
+                    "dailyReplyLimit": _wprof["dailyReplyLimit"],
+                    "autoAdjustWarmup": _wprof["autoAdjustWarmup"],
+                    "sendWarmupsOnlyOnWeekdays": _wprof["sendWarmupsOnlyOnWeekdays"],
                     "useCustomDomain": False, "status": "ACTIVE", "warmupKeyId": warmup_key
                 }
                 req.post(f"{SMARTLEAD_INTERNAL}/email-account/save-warmup",
