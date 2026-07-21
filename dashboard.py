@@ -89,6 +89,7 @@ from routes.pipeline import (
     build_pipeline_config,
     cleanup_stuck_pipelines,
 )
+from routes.settings import api_get_warmup_settings, api_save_warmup_settings
 
 SCRIPT_DIR = Path(__file__).parent
 ENV_PATH = SCRIPT_DIR / ".env"
@@ -485,6 +486,8 @@ class DashboardHandler(BaseHTTPRequestHandler):
                     self._json_response(result)
                 elif path == "/api/aging-pool":
                     self._json_response(api_aging_pool())
+                elif path == "/api/warmup-settings":
+                    self._json_response(api_get_warmup_settings())
                 else:
                     self._error(404, "Not found")
             except Exception as e:
@@ -584,6 +587,9 @@ class DashboardHandler(BaseHTTPRequestHandler):
             self._json_response(result, 400 if "error" in result else 200)
         elif path == "/api/pipeline/skip-step":
             result = api_pipeline_skip_step(body)
+            self._json_response(result, 400 if "error" in result else 200)
+        elif path == "/api/warmup-settings":
+            result = api_save_warmup_settings(body)
             self._json_response(result, 400 if "error" in result else 200)
         elif path == "/api/client/pause-monitor":
             client_name = body.get("client_name", "")
