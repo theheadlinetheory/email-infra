@@ -1124,11 +1124,16 @@ def group_save_state():
         letter = body.get("letter", "").strip().upper()
         domains = body.get("domains", [])
         all_mb_ids = body.get("all_mb_ids", [])
+        persona = body.get("persona", "sean")
+        provider = body.get("provider", "google")
         if not letter:
             return _cors(jsonify({"error": "letter required"})), 400
+        _unames = [sp["mailboxUsername"] for sp in _persona_specs(persona)]
         state = {
             "letter": letter,
-            "domains": [{"domain": d, "emails": [f"s.reynolds@{d}", f"sean.r@{d}", f"sean.reynolds@{d}"], "mb_ids": []} for d in domains],
+            "persona": persona,
+            "provider": provider,
+            "domains": [{"domain": d, "emails": [f"{u}@{d}" for u in _unames], "mb_ids": []} for d in domains],
             "all_mb_ids": all_mb_ids,
             "phase": "mailboxes_created",
             "created_at": _time.strftime("%Y-%m-%dT%H:%M:%SZ"),

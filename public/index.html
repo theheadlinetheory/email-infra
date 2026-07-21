@@ -1450,6 +1450,7 @@ function _pipeRenderRow(run) {
 /* ─── Create Generic Group Wizard ─── */
 var _wizardState = {
     phase: 'idle', log: [], niche: 'generic',
+    persona: 'sean', provider: 'google',
     registrar: 'spaceship', tld: '.info', baseNames: '',
     targetCount: 14,
     checkResults: null,
@@ -1466,6 +1467,7 @@ var _wizSpinner = '<span style="display:inline-block;width:14px;height:14px;bord
 function _wizSave() {
     try { localStorage.setItem('_wizState', JSON.stringify(_wizardState)); } catch(e) {}
 }
+function _wizPP() { return { persona: _wizardState.persona || 'sean', provider: _wizardState.provider || 'google' }; }
 function _wizRestore() {
     try {
         var saved = localStorage.getItem('_wizState');
@@ -1668,6 +1670,15 @@ function renderCreateGroupWizard() {
         for (var ti = 0; ti < tlds.length; ti++) {
             html += '<option value="' + tlds[ti] + '"' + (s.tld === tlds[ti] ? ' selected' : '') + '>' + tlds[ti] + '</option>';
         }
+        html += '</select>';
+        html += '<select id="wiz-persona" onchange="_wizardState.persona=this.value" style="' + _wizSt + '" title="Persona / inbox identity">';
+        html += '<option value="sean"' + ((s.persona || 'sean') === 'sean' ? ' selected' : '') + '>Sean (client)</option>';
+        html += '<option value="aidan"' + (s.persona === 'aidan' ? ' selected' : '') + '>Aidan (acq)</option>';
+        html += '<option value="lars"' + (s.persona === 'lars' ? ' selected' : '') + '>Lars (acq)</option>';
+        html += '</select>';
+        html += '<select id="wiz-provider" onchange="_wizardState.provider=this.value" style="' + _wizSt + '" title="Email provider">';
+        html += '<option value="google"' + ((s.provider || 'google') === 'google' ? ' selected' : '') + '>Google</option>';
+        html += '<option value="microsoft"' + (s.provider === 'microsoft' ? ' selected' : '') + '>Outlook</option>';
         html += '</select>';
         html += '<input id="wiz-count" type="number" min="1" max="30" value="' + s.targetCount + '" onchange="_wizardState.targetCount=Math.max(1,Math.min(30,parseInt(this.value)||14));renderCreateGroupWizard();" style="width:52px;text-align:center;' + _wizSt + '" title="Number of domains">';
         html += '<span style="color:#64748b;font-size:12px;">domains</span>';
@@ -2111,7 +2122,7 @@ function _wizBulkRunNext() {
     fetch('/api/group/connect-domains' + _authQs(), {
         method: 'POST',
         headers: Object.assign({ 'Content-Type': 'application/json' }, _authHeaders()),
-        body: JSON.stringify({ letter: next.letter, domains: next.domains })
+        body: JSON.stringify(Object.assign({ letter: next.letter, domains: next.domains }, _wizPP()))
     }).then(function(r) { return r.json(); }).then(function(d) {
         if (d.already_used) {
             _wizErr('These domains already have mailboxes: ' + d.already_used.join(', ') + '. Remove them from your list.');
@@ -2210,7 +2221,7 @@ function _wizardCreateGroup() {
     fetch('/api/group/connect-domains' + _authQs(), {
         method: 'POST',
         headers: Object.assign({ 'Content-Type': 'application/json' }, _authHeaders()),
-        body: JSON.stringify({ letter: _wizardState.letter, domains: domains })
+        body: JSON.stringify(Object.assign({ letter: _wizardState.letter, domains: domains }, _wizPP()))
     }).then(function(r) { return r.json(); }).then(function(d) {
         if (d.already_used) {
             _wizErr('These domains already have mailboxes: ' + d.already_used.join(', ') + '. Remove them from your list.');
@@ -2308,7 +2319,7 @@ function _wizSetupNext(idx) {
         fetch('/api/group/save-state' + _authQs(), {
             method: 'POST',
             headers: Object.assign({ 'Content-Type': 'application/json' }, _authHeaders()),
-            body: JSON.stringify({ letter: _wizardState.letter, domains: okDomains, all_mb_ids: allMbIds })
+            body: JSON.stringify(Object.assign({ letter: _wizardState.letter, domains: okDomains, all_mb_ids: allMbIds }, _wizPP()))
         }).then(function() {
             _wizardState.phase = 'mailboxes_done';
             _wizardState.log.push('Phase 1 complete: ' + allMbIds.length + ' mailboxes across ' + okDomains.length + ' domains.');
@@ -2327,7 +2338,7 @@ function _wizSetupNext(idx) {
     fetch('/api/group/setup-domain' + _authQs(), {
         method: 'POST',
         headers: Object.assign({ 'Content-Type': 'application/json' }, _authHeaders()),
-        body: JSON.stringify({ domain: cp[idx].domain, letter: _wizardState.letter })
+        body: JSON.stringify(Object.assign({ domain: cp[idx].domain, letter: _wizardState.letter }, _wizPP()))
     }).then(function(r) { return r.json(); }).then(function(d) {
         cp[idx].zapmail = !!d.zapmail_connected;
         cp[idx].mailboxes = d.mailboxes_created || 0;
@@ -2442,7 +2453,7 @@ function _wizFinalizeProvisionPoll(domains, poll) {
     fetch('/api/group/check-mailbox-status' + _authQs(), {
         method: 'POST',
         headers: Object.assign({ 'Content-Type': 'application/json' }, _authHeaders()),
-        body: JSON.stringify({ domains: domains })
+        body: JSON.stringify(Object.assign({ domains: domains }, _wizPP()))
     }).then(function(r) { return r.json(); }).then(function(d) {
         if (d.error) throw new Error(d.error);
         var msg = d.active + '/' + d.expected + ' ACTIVE';
@@ -2587,7 +2598,7 @@ function _wizFinalizeExport() {
     fetch('/api/group/export-smartlead' + _authQs(), {
         method: 'POST',
         headers: Object.assign({ 'Content-Type': 'application/json' }, _authHeaders()),
-        body: JSON.stringify({ letter: s.letter, mb_ids: allMbIds, domains: allDomains })
+        body: JSON.stringify(Object.assign({ letter: s.letter, mb_ids: allMbIds, domains: allDomains }, _wizPP()))
     }).then(function(r) { return r.json(); }).then(function(d) {
         if (d.error) throw new Error(d.error);
         var exportMsg = 'Export: ' + (d.message || 'done');
@@ -2636,7 +2647,7 @@ function _wizFinalizeFind(domains, attempt) {
     fetch('/api/group/find-smartlead-accounts' + _authQs(), {
         method: 'POST',
         headers: Object.assign({ 'Content-Type': 'application/json' }, _authHeaders()),
-        body: JSON.stringify({ domains: domains })
+        body: JSON.stringify(Object.assign({ domains: domains }, _wizPP()))
     }).then(function(r) { return r.json(); }).then(function(d) {
         if (d.error) throw new Error(d.error);
         var expected = d.expected || domains.length * 3;
@@ -2663,7 +2674,7 @@ function _wizFinalizeFind(domains, attempt) {
             fetch('/api/group/export-smartlead' + _authQs(), {
                 method: 'POST',
                 headers: Object.assign({ 'Content-Type': 'application/json' }, _authHeaders()),
-                body: JSON.stringify({ letter: s.letter, mb_ids: s._allMbIds || [], domains: domains })
+                body: JSON.stringify(Object.assign({ letter: s.letter, mb_ids: s._allMbIds || [], domains: domains }, _wizPP()))
             }).then(function(r) { return r.json(); }).then(function(ed) {
                 s.log.push('Re-export: ' + (ed.message || 'done'));
                 _wizFinalizeSetStep('export', 'done');
@@ -2744,7 +2755,7 @@ function _wizFinalizeAccounts(accounts, tagIds, idx) {
     fetch('/api/group/finalize-account' + _authQs(), {
         method: 'POST',
         headers: Object.assign({ 'Content-Type': 'application/json' }, _authHeaders()),
-        body: JSON.stringify({ account_id: acct.id, tag_ids: tagIds })
+        body: JSON.stringify(Object.assign({ account_id: acct.id, tag_ids: tagIds }, _wizPP()))
     }).then(function(r) { return r.json(); }).then(function(d) {
         var acctMsg = (acct.email || acct.id) + ': ';
         if (d.error) {
