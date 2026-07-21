@@ -5,6 +5,34 @@ from flask import Blueprint, request, jsonify, make_response
 from api.helpers import _check_auth, _cors
 from clients.smartlead import get_warmup_settings
 
+# ── Persona + provider config for group provisioning ──
+# Persona drives inbox usernames + profile photo (generic/client = sean; acquisition = aidan/lars).
+# Provider drives the Zapmail service-provider header (Google vs Microsoft/Outlook) + warmup profile.
+PERSONAS = {
+    "sean":  {"first": "Sean",  "last": "Reynolds",   "usernames": ["s.reynolds", "sean.r", "sean.reynolds"], "photo": "sean_reynolds.png"},
+    "aidan": {"first": "Aidan", "last": "Hutchinson", "usernames": ["aidan", "aidanh", "aidanhutch"],         "photo": "aidan_hutchinson.png"},
+    "lars":  {"first": "Lars",  "last": "Matthys",    "usernames": ["lars", "lars.m", "larsmatthys"],         "photo": "lars_matthys.png"},
+}
+
+
+def _persona_cfg(persona):
+    return PERSONAS.get((persona or "sean").lower(), PERSONAS["sean"])
+
+
+def _persona_specs(persona):
+    c = _persona_cfg(persona)
+    return [{"firstName": c["first"], "lastName": c["last"], "mailboxUsername": u} for u in c["usernames"]]
+
+
+def _zm_provider(provider):
+    """Zapmail x-service-provider value. Absent/GOOGLE = Google; MICROSOFT = Outlook."""
+    return "MICROSOFT" if (provider or "google").lower() in ("microsoft", "outlook") else "GOOGLE"
+
+
+def _warmup_provider(provider):
+    """Map provider to the warmup profile key (google | microsoft)."""
+    return "microsoft" if (provider or "google").lower() in ("microsoft", "outlook") else "google"
+
 wizard_bp = Blueprint("wizard", __name__)
 
 _TLD_PRICES = {".com": "9.98", ".info": "3.98", ".co": "11.98", ".net": "10.98", ".org": "9.98", ".biz": "8.98"}
@@ -555,6 +583,8 @@ def create_generic_group():
         body = request.get_json(silent=True) or {}
         letter = body.get("letter", "").strip().upper()
         domains = body.get("domains", [])
+        persona = body.get("persona", "sean")
+        provider = body.get("provider", "google")
         if not letter or len(letter) > 2:
             return _cors(jsonify({"error": "Invalid group letter"})), 400
         if not domains or len(domains) > 20:
@@ -563,11 +593,12 @@ def create_generic_group():
         ZAPMAIL_API = "https://api.zapmail.ai/api"
         ZAPMAIL_KEY = os.environ.get("ZAPMAIL_API_KEY", "").strip()
         SUPABASE_STORAGE = os.environ.get("SUPABASE_URL", "https://ghjmqpnqljgwykpjkvzy.supabase.co") + "/storage/v1/object/public/headshots"
-        PHOTO_URL = f"{SUPABASE_STORAGE}/sean_reynolds.png"
+        PHOTO_URL = f"{SUPABASE_STORAGE}/{_persona_cfg(persona)['photo']}"
         NS_STR = "pns61.cloudns.net,pns62.cloudns.com,pns63.cloudns.net,pns64.cloudns.uk"
+        _prov = _zm_provider(provider)
 
         def zm_h():
-            return {"x-auth-zapmail": ZAPMAIL_KEY, "Content-Type": "application/json"}
+            return {"x-auth-zapmail": ZAPMAIL_KEY, "Content-Type": "application/json", "x-service-provider": _prov}
 
         import db as store
         log_lines = []
@@ -617,8 +648,10 @@ def create_generic_group():
         for buy_attempt in range(3):
             ws_resp = req.get(f"{ZAPMAIL_API}/v2/workspaces", headers=zm_h(), timeout=30)
             ws_data = ws_resp.json().get("data", {}).get("currentWorkspace", {})
-            purchased = int(ws_data.get("totalMailboxesPurchasedGoogle", "0"))
-            assigned = int(ws_data.get("assignedMailboxesCountGoogle", "0"))
+            _pk = "totalMailboxesPurchasedMicrosoft" if _prov == "MICROSOFT" else "totalMailboxesPurchasedGoogle"
+            _ak = "assignedMailboxesCountMicrosoft" if _prov == "MICROSOFT" else "assignedMailboxesCountGoogle"
+            purchased = int(ws_data.get(_pk, "0"))
+            assigned = int(ws_data.get(_ak, "0"))
             free_slots = purchased - assigned
 
             if free_slots >= inboxes_needed:
@@ -645,12 +678,8 @@ def create_generic_group():
         if not buy_ok:
             return _cors(jsonify({"error": "Zapmail wallet balance too low after retries", "log": log_lines})), 400
 
-        # Step 4: Create mailboxes
-        SPECS = [
-            {"firstName": "Sean", "lastName": "Reynolds", "mailboxUsername": "s.reynolds"},
-            {"firstName": "Sean", "lastName": "Reynolds", "mailboxUsername": "sean.r"},
-            {"firstName": "Sean", "lastName": "Reynolds", "mailboxUsername": "sean.reynolds"},
-        ]
+        # Step 4: Create mailboxes (persona-driven usernames)
+        SPECS = _persona_specs(persona)
 
         all_mb_ids = []
         created_domains = []
@@ -681,6 +710,8 @@ def create_generic_group():
         state = store.get_state(f"generic_group_wizard_{letter}") or {}
         state.update({
             "letter": letter,
+            "persona": persona,
+            "provider": provider,
             "domains": created_domains,
             "all_mb_ids": all_mb_ids,
             "phase": "mailboxes_created",
