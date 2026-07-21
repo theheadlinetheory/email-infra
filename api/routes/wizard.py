@@ -742,14 +742,16 @@ def group_connect_domains():
         body = request.get_json(silent=True) or {}
         letter = body.get("letter", "").strip().upper()
         domains = body.get("domains", [])
+        provider = body.get("provider", "google")
         if not domains:
             return _cors(jsonify({"error": "No domains"})), 400
 
         ZAPMAIL_API = "https://api.zapmail.ai/api"
         ZAPMAIL_KEY = os.environ.get("ZAPMAIL_API_KEY", "").strip()
         NS_STR = "pns61.cloudns.net,pns62.cloudns.com,pns63.cloudns.net,pns64.cloudns.uk"
+        _prov = _zm_provider(provider)
         def zm_h():
-            return {"x-auth-zapmail": ZAPMAIL_KEY, "Content-Type": "application/json"}
+            return {"x-auth-zapmail": ZAPMAIL_KEY, "Content-Type": "application/json", "x-service-provider": _prov}
 
         log = []
         connected = 0
@@ -828,8 +830,10 @@ def group_connect_domains():
             for buy_attempt in range(3):
                 ws_resp = req.get(f"{ZAPMAIL_API}/v2/workspaces", headers=zm_h(), timeout=30)
                 ws_data = ws_resp.json().get("data", {}).get("currentWorkspace", {})
-                purchased = int(ws_data.get("totalMailboxesPurchasedGoogle", "0"))
-                assigned = int(ws_data.get("assignedMailboxesCountGoogle", "0"))
+                _pk = "totalMailboxesPurchasedMicrosoft" if _prov == "MICROSOFT" else "totalMailboxesPurchasedGoogle"
+                _ak = "assignedMailboxesCountMicrosoft" if _prov == "MICROSOFT" else "assignedMailboxesCountGoogle"
+                purchased = int(ws_data.get(_pk, "0"))
+                assigned = int(ws_data.get(_ak, "0"))
                 free_slots = purchased - assigned
                 if free_slots >= inboxes_needed:
                     log.append(f"Have {free_slots} free slots (need {inboxes_needed})")
@@ -871,15 +875,18 @@ def group_setup_domain():
         body = request.get_json(silent=True) or {}
         domain = (body.get("domain") or "").strip().lower()
         letter = body.get("letter", "").strip().upper()
+        persona = body.get("persona", "sean")
+        provider = body.get("provider", "google")
         if not domain:
             return _cors(jsonify({"error": "No domain"})), 400
 
         ZAPMAIL_API = "https://api.zapmail.ai/api"
         ZAPMAIL_KEY = os.environ.get("ZAPMAIL_API_KEY", "").strip()
         SUPABASE_STORAGE = os.environ.get("SUPABASE_URL", "https://ghjmqpnqljgwykpjkvzy.supabase.co") + "/storage/v1/object/public/headshots"
-        PHOTO_URL = f"{SUPABASE_STORAGE}/sean_reynolds.png"
+        PHOTO_URL = f"{SUPABASE_STORAGE}/{_persona_cfg(persona)['photo']}"
+        _prov = _zm_provider(provider)
         def zm_h():
-            return {"x-auth-zapmail": ZAPMAIL_KEY, "Content-Type": "application/json"}
+            return {"x-auth-zapmail": ZAPMAIL_KEY, "Content-Type": "application/json", "x-service-provider": _prov}
 
         result = {"domain": domain, "zapmail_connected": False, "mailboxes_created": 0,
                   "photos_set": False, "mb_ids": [], "error": None, "checks": []}
@@ -944,8 +951,10 @@ def group_setup_domain():
                 try:
                     ws_resp = req.get(f"{ZAPMAIL_API}/v2/workspaces", headers=zm_h(), timeout=30)
                     ws_data = ws_resp.json().get("data", {}).get("currentWorkspace", {})
-                    purchased = int(ws_data.get("totalMailboxesPurchasedGoogle", "0"))
-                    assigned = int(ws_data.get("assignedMailboxesCountGoogle", "0"))
+                    _pk = "totalMailboxesPurchasedMicrosoft" if _prov == "MICROSOFT" else "totalMailboxesPurchasedGoogle"
+                    _ak = "assignedMailboxesCountMicrosoft" if _prov == "MICROSOFT" else "assignedMailboxesCountGoogle"
+                    purchased = int(ws_data.get(_pk, "0"))
+                    assigned = int(ws_data.get(_ak, "0"))
                     free_slots = purchased - assigned
                     if free_slots >= needed:
                         result["checks"].append(f"slot_check: OK ({free_slots} free, need {needed})")
@@ -976,11 +985,7 @@ def group_setup_domain():
                 return _cors(jsonify(result))
 
             # Step 4: Create mailboxes with retry (slots take time to propagate after purchase)
-            SPECS = [
-                {"firstName": "Sean", "lastName": "Reynolds", "mailboxUsername": "s.reynolds"},
-                {"firstName": "Sean", "lastName": "Reynolds", "mailboxUsername": "sean.r"},
-                {"firstName": "Sean", "lastName": "Reynolds", "mailboxUsername": "sean.reynolds"},
-            ]
+            SPECS = _persona_specs(persona)
             mailboxes = [{**s, "domainName": domain} for s in SPECS]
             payload = {zapmail_id: mailboxes}
             MAX_RETRIES = 5
@@ -1066,15 +1071,18 @@ def group_fix_photos():
         import requests as req
         body = request.get_json(silent=True) or {}
         domains = body.get("domains", [])
+        persona = body.get("persona", "sean")
+        provider = body.get("provider", "google")
         if not domains:
             return _cors(jsonify({"error": "domains required"})), 400
 
         ZAPMAIL_API = "https://api.zapmail.ai/api"
         ZAPMAIL_KEY = os.environ.get("ZAPMAIL_API_KEY", "").strip()
         SUPABASE_STORAGE = os.environ.get("SUPABASE_URL", "https://ghjmqpnqljgwykpjkvzy.supabase.co") + "/storage/v1/object/public/headshots"
-        PHOTO_URL = f"{SUPABASE_STORAGE}/sean_reynolds.png"
+        PHOTO_URL = f"{SUPABASE_STORAGE}/{_persona_cfg(persona)['photo']}"
+        _prov = _zm_provider(provider)
         def zm_h():
-            return {"x-auth-zapmail": ZAPMAIL_KEY, "Content-Type": "application/json"}
+            return {"x-auth-zapmail": ZAPMAIL_KEY, "Content-Type": "application/json", "x-service-provider": _prov}
 
         all_mb_ids = []
         page = 1
@@ -1142,12 +1150,13 @@ def group_check_mailbox_status():
         import requests as req
         body = request.get_json(silent=True) or {}
         domains = set(body.get("domains", []))
+        provider = body.get("provider", "google")
         if not domains:
             return _cors(jsonify({"error": "domains required"})), 400
 
         ZAPMAIL_API = "https://api.zapmail.ai/api"
         ZAPMAIL_KEY = os.environ.get("ZAPMAIL_API_KEY", "").strip()
-        headers = {"x-auth-zapmail": ZAPMAIL_KEY, "Content-Type": "application/json"}
+        headers = {"x-auth-zapmail": ZAPMAIL_KEY, "Content-Type": "application/json", "x-service-provider": _zm_provider(provider)}
 
         all_zm = []
         page = 1
@@ -1211,11 +1220,13 @@ def group_export_smartlead():
         letter = body.get("letter", "").strip().upper()
         mb_ids = body.get("mb_ids", [])
         domains = body.get("domains", [])
+        provider = body.get("provider", "google")
 
         ZAPMAIL_API = "https://api.zapmail.ai/api"
         ZAPMAIL_KEY = os.environ.get("ZAPMAIL_API_KEY", "").strip()
+        _prov = _zm_provider(provider)
         def zm_h():
-            return {"x-auth-zapmail": ZAPMAIL_KEY, "Content-Type": "application/json"}
+            return {"x-auth-zapmail": ZAPMAIL_KEY, "Content-Type": "application/json", "x-service-provider": _prov}
 
         checks = []
         if mb_ids:
@@ -1561,8 +1572,9 @@ def finalize_generic_group():
         SMARTLEAD_JWT = os.environ.get("SMARTLEAD_JWT", "")
         SMARTLEAD_GQL = os.environ.get("SMARTLEAD_GQL", "https://fe-gql.smartlead.ai/v1/graphql")
 
+        _prov = _zm_provider(state.get("provider", "google"))
         def zm_h():
-            return {"x-auth-zapmail": ZAPMAIL_KEY, "Content-Type": "application/json"}
+            return {"x-auth-zapmail": ZAPMAIL_KEY, "Content-Type": "application/json", "x-service-provider": _prov}
         def sl_h():
             return {"Authorization": f"Bearer {SMARTLEAD_JWT}", "Content-Type": "application/json"}
 
