@@ -12,6 +12,7 @@ from api.routes.groups import groups_bp
 from api.routes.domains import domains_bp
 from api.routes.wizard import wizard_bp
 from api.routes.replacements import replacements_bp
+from api.routes.settings import settings_bp
 
 app = Flask(__name__)
 
@@ -23,6 +24,7 @@ app.register_blueprint(groups_bp)
 app.register_blueprint(domains_bp)
 app.register_blueprint(wizard_bp)
 app.register_blueprint(replacements_bp)
+app.register_blueprint(settings_bp)
 
 
 @app.route("/")

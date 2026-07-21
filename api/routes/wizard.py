@@ -3,6 +3,7 @@
 import os
 from flask import Blueprint, request, jsonify, make_response
 from api.helpers import _check_auth, _cors
+from clients.smartlead import get_warmup_settings
 
 wizard_bp = Blueprint("wizard", __name__)
 
@@ -1385,8 +1386,13 @@ def group_finalize_account():
         checks.append(f"tag_account: {'OK' if tagged else 'FAILED — HTTP ' + str(r.status_code)}")
 
         # Step 2: Enable warmup (public API) — verify + retry since 200 doesn't guarantee activation
-        warmup_body = {"warmup_enabled": True, "total_warmup_per_day": 15,
-                       "daily_rampup": 5, "reply_rate_percentage": 40}
+        # Editable per-provider warmup profile (dashboard Warmup Settings). Defaults google.
+        provider = body.get("provider") or "google"
+        _wprof = get_warmup_settings(provider)
+        warmup_body = {"warmup_enabled": True,
+                       "total_warmup_per_day": _wprof["maxEmailPerDay"],
+                       "daily_rampup": _wprof["rampupValue"],
+                       "reply_rate_percentage": _wprof["replyRate"]}
         warmed = False
         for warmup_attempt in range(3):
             r = req.post(f"{SMARTLEAD_API}/email-accounts/{account_id}/warmup?api_key={SMARTLEAD_KEY}",
@@ -1410,11 +1416,16 @@ def group_finalize_account():
             warmup_key = wd.json().get("message", {}).get("warmup_key_id", "")
         if warmup_key:
             full_body = {
-                "emailAccountId": str(account_id), "maxEmailPerDay": 15,
-                "isRampupEnabled": True, "rampupValue": 5,
-                "warmupMinCount": 10, "warmupMaxCount": 15,
-                "replyRate": 40, "dailyReplyLimit": 15,
-                "autoAdjustWarmup": False, "sendWarmupsOnlyOnWeekdays": False,
+                "emailAccountId": str(account_id),
+                "maxEmailPerDay": _wprof["maxEmailPerDay"],
+                "isRampupEnabled": _wprof["isRampupEnabled"],
+                "rampupValue": _wprof["rampupValue"],
+                "warmupMinCount": _wprof["warmupMinCount"],
+                "warmupMaxCount": _wprof["warmupMaxCount"],
+                "replyRate": _wprof["replyRate"],
+                "dailyReplyLimit": _wprof["dailyReplyLimit"],
+                "autoAdjustWarmup": _wprof["autoAdjustWarmup"],
+                "sendWarmupsOnlyOnWeekdays": _wprof["sendWarmupsOnlyOnWeekdays"],
                 "useCustomDomain": False, "status": "ACTIVE", "warmupKeyId": warmup_key
             }
             sr = req.post(f"{SMARTLEAD_INTERNAL}/email-account/save-warmup",
