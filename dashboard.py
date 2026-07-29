@@ -35,7 +35,6 @@ from clients.registrars import (
 import db as store
 from tag_utils import group_accounts_by_tag
 import inbox_history
-import marsha
 import pipeline_engine
 from cache import (
     configure_sync, start_sync_thread, invalidate_cache,
@@ -455,7 +454,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 elif path == "/api/inbox-history":
                     self._json_response(inbox_history.query_history(params))
                 elif path == "/api/snapshot":
-                    self._json_response(marsha.run_snapshot_check(get_all_accounts()))
+                    self._json_response(inbox_history.snapshot_inboxes(get_all_accounts()))
                 elif path == "/api/setup-pipelines":
                     pipelines = store.list_setup_pipelines()
                     self._json_response({"pipelines": pipelines})
@@ -876,10 +875,10 @@ def _deferred_init():
         print("Setup pipeline resume check complete", flush=True)
 
         try:
-            snap = marsha.run_snapshot_check(get_all_accounts())
-            print(f"Marsha snapshot: {snap.get('accounts', 0)} accounts, {snap.get('diffs', 0)} diffs", flush=True)
+            snap = inbox_history.snapshot_inboxes(get_all_accounts())
+            print(f"Inbox snapshot: {snap.get('accounts', 0)} accounts, {snap.get('diffs', 0)} diffs", flush=True)
         except Exception as e:
-            print(f"Marsha snapshot failed (non-critical): {e}", flush=True)
+            print(f"Inbox snapshot failed (non-critical): {e}", flush=True)
 
         print("Deferred initialization complete", flush=True)
     except Exception as e:
