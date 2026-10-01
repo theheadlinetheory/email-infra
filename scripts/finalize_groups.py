@@ -1,6 +1,6 @@
 """Poll SmartLead for Generic A and Q accounts, then tag + enable warmup.
 
-Run: cd ~/email-infra && python3 scripts/finalize_groups.py
+Run: cd ~/THT/email-infra && python3 scripts/finalize_groups.py
 Polls every 60s for up to 60 minutes. Once accounts appear, tags and enables warmup.
 """
 
