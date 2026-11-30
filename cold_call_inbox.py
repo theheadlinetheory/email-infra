@@ -442,6 +442,83 @@ def enforce_warmup_off(list_accounts=None, disable=None, state=None, now=None,
     return {"ran": True, "checked": len(accounts), "turned_off": turned_off, "failed": failed}
 
 
+def enforce_off_campaigns(list_accounts=None, list_campaigns=None, campaign_accounts=None,
+                          remove=None) -> dict:
+    """Take every contact@ inbox off every campaign. Runs on each advance call.
+
+    A contact@ is for cold-call follow-ups only (Tim, 2026-11-30). It carries
+    its client's tag, so anything that picks a client's inboxes by tag can
+    attach it to an email campaign: contact@gorillalifeoutdoors.info sent 12
+    campaign emails on 11-30 from #4667020. The allocators refuse it; this is
+    what makes "never in a campaign" true for every other path.
+
+    The roster's campaign_count says which ones are attached, so a clean fleet
+    costs only the roster read. Only for a hit are campaigns scanned, the
+    inbox's own SmartLead client's first.
+    """
+    import check_invariants as civ
+    accounts = (list_accounts or _all_accounts)()
+    if accounts is None:
+        return {"ran": False, "error": "SmartLead roster unreadable"}
+    hits = [a for a in accounts
+            if civ.is_warmup_exempt_mailbox(a.get("from_email"))
+            and ((a.get("campaign_count") or 0) > 0 or a.get("is_connected_to_campaign"))]
+    if not hits:
+        return {"ran": True, "attached": []}
+    campaigns = (list_campaigns or _all_campaigns)() or []
+    campaigns = [c for c in campaigns
+                 if str(c.get("status") or "").upper() not in ("COMPLETED", "STOPPED", "ARCHIVED")]
+    removed, failed = [], []
+    for a in hits:
+        own = [c for c in campaigns if a.get("client_id") and c.get("client_id") == a.get("client_id")]
+        rest = [c for c in campaigns if c not in own]
+        want = a.get("campaign_count") or 1
+        found = []
+        for c in own + rest:
+            ids = (campaign_accounts or _campaign_account_ids)(c["id"])
+            if ids is not None and a["id"] in ids:
+                found.append(c)
+                if len(found) >= want:
+                    break
+        for c in found:
+            ok = (remove or _remove_from_campaign)(c["id"], a["id"])
+            (removed if ok else failed).append(
+                {"email": a["from_email"], "campaign_id": c["id"], "campaign": c.get("name")})
+        if not found:
+            failed.append({"email": a["from_email"], "campaign_id": None,
+                           "error": "attached, but not found on any live campaign"})
+    return {"ran": True, "attached": [a["from_email"] for a in hits],
+            "removed": removed, "failed": failed}
+
+
+def _all_campaigns():
+    import requests
+    try:
+        r = requests.get(S.sl_url("/campaigns"), timeout=60)
+        return r.json() if r.ok and isinstance(r.json(), list) else None
+    except Exception:                                # noqa: BLE001
+        return None
+
+
+def _campaign_account_ids(campaign_id):
+    import requests
+    try:
+        r = requests.get(S.sl_url(f"/campaigns/{campaign_id}/email-accounts"), timeout=60)
+        return {x.get("id") for x in r.json()} if r.ok and isinstance(r.json(), list) else None
+    except Exception:                                # noqa: BLE001
+        return None
+
+
+def _remove_from_campaign(campaign_id, account_id) -> bool:
+    import requests
+    try:
+        r = requests.delete(S.sl_url(f"/campaigns/{campaign_id}/email-accounts"),
+                            json={"email_account_ids": [account_id]}, timeout=60)
+        return r.status_code == 200
+    except Exception:                                # noqa: BLE001
+        return False
+
+
 def _all_accounts():
     out, offset = [], 0
     while True:
