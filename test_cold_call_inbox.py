@@ -360,3 +360,53 @@ def test_free_slots_count_add_ons_and_mailboxes_read_username():
     io = bp.LiveIO(setup_module=Z())
     assert io.zapmail_free_slots() == 88
     assert io.zapmail_mailboxes_on("x.info", None) == [{"id": "m1", "email": "contact@x.info"}]
+
+
+# ── contact@ is never on an email campaign (Tim, 2026-11-30) ──
+
+def _roster(*rows):
+    return [{"id": i, "from_email": e, "campaign_count": n, "client_id": cid}
+            for i, (e, n, cid) in enumerate(rows, 1)]
+
+
+def test_off_campaigns_removes_an_attached_contact_inbox_only():
+    removed = []
+    out = cci.enforce_off_campaigns(
+        list_accounts=lambda: _roster(("contact@gorilla.info", 1, 7), ("sean@gorilla.info", 1, 7)),
+        list_campaigns=lambda: [{"id": 10, "name": "other", "client_id": 9, "status": "ACTIVE"},
+                                {"id": 20, "name": "Gorilla #1", "client_id": 7, "status": "ACTIVE"}],
+        campaign_accounts=lambda cid: {1, 2} if cid == 20 else {2},
+        remove=lambda cid, aid: removed.append((cid, aid)) or True)
+    assert removed == [(20, 1)]
+    assert out["removed"] == [{"email": "contact@gorilla.info", "campaign_id": 20, "campaign": "Gorilla #1"}]
+
+
+def test_off_campaigns_scans_the_inbox_clients_campaigns_first():
+    scanned = []
+    cci.enforce_off_campaigns(
+        list_accounts=lambda: _roster(("contact@g.info", 1, 7)),
+        list_campaigns=lambda: [{"id": 10, "client_id": 9, "status": "ACTIVE"},
+                                {"id": 20, "client_id": 7, "status": "PAUSED"}],
+        campaign_accounts=lambda cid: scanned.append(cid) or ({1} if cid == 20 else set()),
+        remove=lambda cid, aid: True)
+    assert scanned == [20]
+
+
+def test_off_campaigns_clean_fleet_reads_no_campaigns():
+    out = cci.enforce_off_campaigns(
+        list_accounts=lambda: _roster(("contact@g.info", 0, 7), ("sean@g.info", 3, 7)),
+        list_campaigns=lambda: (_ for _ in ()).throw(AssertionError("should not list campaigns")))
+    assert out == {"ran": True, "attached": []}
+
+
+def test_off_campaigns_unreadable_roster_is_not_all_clear():
+    out = cci.enforce_off_campaigns(list_accounts=lambda: None)
+    assert out["ran"] is False and "unreadable" in out["error"]
+
+
+def test_off_campaigns_reports_an_attachment_it_cannot_find():
+    out = cci.enforce_off_campaigns(
+        list_accounts=lambda: _roster(("contact@g.info", 1, 7)),
+        list_campaigns=lambda: [{"id": 20, "client_id": 7, "status": "ACTIVE"}],
+        campaign_accounts=lambda cid: set(), remove=lambda cid, aid: True)
+    assert out["failed"][0]["email"] == "contact@g.info" and out["removed"] == []

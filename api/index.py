@@ -1401,6 +1401,10 @@ def cold_call_inbox_advance_route():
             res["warmup_off"] = cci.enforce_warmup_off()
         except Exception as e:                       # noqa: BLE001 — never blocks provisioning
             res["warmup_off"] = {"ran": False, "error": str(e)[:200]}
+        try:
+            res["off_campaigns"] = cci.enforce_off_campaigns()
+        except Exception as e:                       # noqa: BLE001 — never blocks provisioning
+            res["off_campaigns"] = {"ran": False, "error": str(e)[:200]}
         return _cors(jsonify(res))
     except Exception as e:
         import traceback
