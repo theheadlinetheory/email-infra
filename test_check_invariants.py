@@ -60,6 +60,47 @@ class RuleOne(unittest.TestCase):
     def test_skips_without_input(self):
         self.assertEqual(ci.rule_1_client_counts({}).status, ci.SKIP)
 
+    def test_landscaping_client_wants_27(self):
+        crm = [client("Coastal Lawn Care", services=["Lawn care / routine maintenance"])]
+        self.assertEqual(ci.rule_1_client_counts(
+            {"accounts": fleet("Coastal Lawn Care", 27), "crm": crm}).status, ci.PASS)
+        r = ci.rule_1_client_counts({"accounts": fleet("Coastal Lawn Care", 42), "crm": crm})
+        self.assertEqual(r.status, ci.FAIL)
+        self.assertIn("want 27", r.violations[0])
+
+    def test_landscaping_read_from_crm_services(self):
+        row = client("PC Landscape Services",
+                     services=["Weekly grounds maintenance (mowing, edging)"])
+        self.assertEqual(ci.target_for("Acme Property Co", dict(row, name="Acme Property Co")), 27)
+        hvac = client("Airlast", services=["rooftop units and split systems", "controls"])
+        self.assertEqual(ci.target_for("Airlast", hvac), 42)
+        clean = client("Westside Cleaners LLC", services=["Commercial janitorial cleaning",
+                                                          "Professional window washing"])
+        self.assertEqual(ci.target_for("Westside Cleaners LLC", clean), 42)
+
+    def test_seasonal_beats_landscaping(self):
+        self.assertEqual(ci.target_for("Gm Landscaping & Design", None), 57)
+
+    def test_contact_inbox_and_pending_removal_do_not_count(self):
+        # 27 sending + contact@ + 12 cancelled-awaiting-removal = 40 in Smartlead.
+        crm = [client("Greenblock Property Services LTD",
+                      services=["commercial landscape maintenance and grass cutting"])]
+        accts = fleet("Greenblock Property Services LTD Group A", 27)
+        accts.append(acct("contact@greenblock.info", "Greenblock Property Services LTD"))
+        doomed = [acct(f"x{i}@cut{i // 3}.info", "Greenblock Property Services LTD Group A")
+                  for i in range(12)]
+        s = {"accounts": accts + doomed, "crm": crm,
+             "pending_removal": {a["from_email"] for a in doomed}}
+        self.assertEqual(ci.rule_1_client_counts(s).status, ci.PASS)
+        s["pending_removal"] = set()
+        self.assertEqual(ci.rule_1_client_counts(s).status, ci.FAIL)
+
+    def test_group_suffix_tags_roll_up(self):
+        # Timesavers Tampa: 25 on the plain tag + 2 on "Group A" = 27.
+        crm = [client("Timesavers Tampa", services=["Weekly maintenance (mowing, edging)"])]
+        accts = fleet("Timesavers Tampa", 25) + fleet("Timesavers Tampa Group A", 2, dom_prefix="g")
+        self.assertEqual(ci.rule_1_client_counts({"accounts": accts, "crm": crm}).status, ci.PASS)
+
 
 class RuleTwo(unittest.TestCase):
     def test_untagged_fails(self):
@@ -195,8 +236,8 @@ class RegressionsFromTheFirstLiveRun(unittest.TestCase):
         self.assertIn("competitor.com", r.violations[0])
 
     def test_lightning_lawn_care_is_not_holiday_lighting(self):
-        # "light" is a substring of "Lightning". They are on 42, not 57.
-        self.assertEqual(ci.target_for("Lightning Lawn Care", None), 42)
+        # "light" is a substring of "Lightning". They are a lawn client: 27, not 57.
+        self.assertEqual(ci.target_for("Lightning Lawn Care", None), 27)
         self.assertEqual(ci.target_for("Merry & Bright Christmas Lights", None), 57)
 
     def test_both_spellings_of_a_client_resolve_to_57(self):

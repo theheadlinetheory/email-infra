@@ -541,9 +541,19 @@ def contract_end(crm: dict | None, override: dict, today: date):
     return end, basis + " (served)", "ended"
 
 
+def _counts_toward_target(email, pending_removal) -> bool:
+    import check_invariants as civ
+    return civ.counts_toward_target(email, pending_removal)
+
+
 def build_client(name, mailboxes, crm, override, decision, dom_clients, today,
-                 dom_mailboxes=None):
-    """One client's lifecycle row. `mailboxes` is a list of Zapmail records."""
+                 dom_mailboxes=None, pending_removal=frozenset()):
+    """One client's lifecycle row. `mailboxes` is a list of Zapmail records.
+
+    `mailboxes` (and the cost) counts everything Zapmail still bills.
+    `sending_mailboxes` is what the inbox target is compared against: it leaves
+    out the contact@ cold-call inbox and mailboxes already cancelled at Zapmail
+    (`pending_removal`), which are billed until their date but are not capacity."""
     # Name matching is a heuristic — the CRM has no vertical column, so a
     # lighting client called "Twinkle & Co" would look evergreen. The override
     # registry is the authority in both directions: seasonal=False stops a false
@@ -753,6 +763,10 @@ def build_client(name, mailboxes, crm, override, decision, dom_clients, today,
         "hard_stop": hard_stop.isoformat() if hard_stop else None,
         "schedule_by": schedule_by.isoformat() if schedule_by else None,
         "mailboxes": n,
+        "sending_mailboxes": sum(1 for mb in mailboxes
+                                 if _counts_toward_target(mb.get("email"), pending_removal)),
+        "pending_removal_mailboxes": sum(1 for mb in mailboxes
+                                         if (mb.get("email") or "").lower() in pending_removal),
         "monthly_cost": n * COST_PER_MAILBOX,
         "recoverable_yr": round(recoverable, 2),
         "slot_cost_yr": slot_yr,
@@ -928,6 +942,8 @@ def build(today: date | None = None) -> dict:
             labels.setdefault(key, bucket)
 
     overrides, decisions = load_overrides(), load_decisions()
+    import check_invariants as civ
+    pending = civ.pending_removal_emails()
 
     rows, matched_crm = [], set()
     for key, mbs in merged.items():
@@ -936,7 +952,7 @@ def build(today: date | None = None) -> dict:
             matched_crm.add(crm_name)
         rows.append(build_client(labels[key], mbs, crm_by_name.get(crm_name),
                                  overrides.get(key, {}), decisions.get(key, {}),
-                                 dom_clients, today, dom_mailboxes))
+                                 dom_clients, today, dom_mailboxes, pending))
 
     # Real deadlines first, then rolling reviews, then everything undated.
     phase_rank = {"committed": 0, "ended": 0, "rolling": 1, "per_lead": 2, "unknown": 2}

@@ -410,7 +410,8 @@ def clients_route():
                 continue
             crm_row = crm_by.get(civ._norm(name))
             target = civ.target_for(str(name or ""), crm_row)
-            held = r.get("mailboxes") or 0
+            # Sending inboxes: no contact@, nothing already cancelled at Zapmail.
+            held = r.get("sending_mailboxes", r.get("mailboxes")) or 0
             # A free account has no target — Landy Rose runs at 18 by design.
             exempt = bool(crm_row and civ.is_free_account(crm_row))
             rows.append({
@@ -419,6 +420,7 @@ def clients_route():
                 "agreement_type": r.get("agreement_type"),
                 "seasonal": target == civ.SEASONAL_TARGET,
                 "inboxes": held,
+                "pending_removal": r.get("pending_removal_mailboxes") or 0,
                 "target": None if exempt else target,
                 "delta": 0 if exempt else held - target,
                 "exempt": exempt,

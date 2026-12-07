@@ -20,15 +20,23 @@ API's own success reply, and never trust a cache.
 
 ---
 
-## 1. Every active client has exactly 42 inboxes — 57 for holiday lighting and snow
+## 1. Every active client has exactly 42 inboxes — 27 for landscaping, 57 for holiday lighting and snow
 
 **Why.** A client at 44 is paying for two inboxes nobody planned; at 54 they are
 short of the capacity they bought. Both happened: Northstar sat at 44 after two
 strays were re-tagged in, Merry & Bright read 57 while three of their mailboxes
 had already expired at Zapmail, so they were really at 54.
 
-**Check.** Count Smartlead accounts per client tag. Compare to 42, or 57 for a
-client whose vertical is holiday lighting or snow removal.
+**Check.** Count Smartlead accounts per client (tags like "X Group A" roll up
+into "X"). Compare to 27 for a landscaping client (name or CRM services mention
+lawn / mowing / landscape / grounds / turf; Tim, 2026-12-07), 57 for a client on
+the seasonal list (holiday lighting, snow — this wins over landscaping, so GM
+and Kinsley stay on 57), else 42.
+
+Not counted: the contact@ cold-call inbox (never on a campaign), and mailboxes
+already cancelled at Zapmail that are waiting for their removal date (the
+zapmail-watch registry). Those are still billed, so the Inboxes view shows them
+as "+N cancelled, awaiting removal" next to the count.
 
 **Exempt.** Free accounts (no retainer AND monthly updates off) — Landy Rose
 Media is at 18 by design.
