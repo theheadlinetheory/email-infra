@@ -20,7 +20,7 @@ individual system was "fine". Nobody was looking at the join.
 FOUR THINGS A LIVE CLIENT IS OWED, in the order they have to happen:
 
   infra       inboxes exist and are tagged to them
-  target      enough of them — 57 seasonal, 42 standard
+  target      enough of them — 57 seasonal, 27 landscaping, 42 standard
   forwarding  every domain points at the client's own website
   launch      a launch date, which is what starts the billing clock
 
@@ -40,7 +40,7 @@ from __future__ import annotations
 
 import re
 
-SEASONAL_TARGET, STANDARD_TARGET = 57, 42
+SEASONAL_TARGET, STANDARD_TARGET, LANDSCAPING_TARGET = 57, 42, 27
 
 # Steps in the order they must happen. A client blocked on an earlier step is
 # not also reported as failing the later ones — telling someone their forwarding
@@ -104,7 +104,9 @@ def build(crm_clients: list[dict], board: dict,
         if not name or (c.get("status") or "") != "active":
             continue
         row = rows_by_name.get(_norm(name))
-        held = (row or {}).get("mailboxes") or 0
+        # Sending inboxes, not billed ones: contact@ and mailboxes already
+        # cancelled at Zapmail are not capacity (infra_lifecycle.build_client).
+        held = ((row or {}).get("sending_mailboxes", (row or {}).get("mailboxes"))) or 0
         # A free account runs at whatever size was agreed, not at the standard
         # target. Landy Rose Media sits at 18 deliberately, and reporting it as
         # 24 short put a permanent fixture in a queue of things to fix

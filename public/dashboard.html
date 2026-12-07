@@ -386,6 +386,7 @@ function renderClients(){
         <div class="nm" title="${esc(c.name)}">${esc(c.name)}</div>
         <div class="sub">${esc(c.billing_model || '')}${c.seasonal ? ' \u00b7 seasonal' : ''}</div>
         <div class="big">${held}${tgt ? ` <small>/ ${tgt}</small>` : ''}</div>
+        ${c.pending_removal ? `<div class="sub" title="Cancelled at Zapmail, still billed until their removal date. Not counted toward the target.">+${c.pending_removal} cancelled, awaiting removal</div>` : ''}
         <div class="bar"><i class="${cls}" style="width:${pct}%"></i></div>
         <div class="foot">
           <span>${c.monthly_cost != null ? money(c.monthly_cost) + '/mo' : ''}</span>

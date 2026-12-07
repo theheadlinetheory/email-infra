@@ -30,7 +30,17 @@ PASS, FAIL, SKIP = "PASS", "FAIL", "SKIP"
 
 # Seasonal verticals run a short, hard season, so they carry 57 inboxes
 # (57 x 15/day = 855/day) instead of the standard 42 (630/day).
-SEASONAL_TARGET, STANDARD_TARGET = 57, 42
+# Landscaping clients run on 27 (9 domains, 405/day). Tim, 2026-12-07: "For all
+# landscaping plans, we should have 27 inboxes." The 12-05 cut took 5 domains off
+# every landscaping client; a client at 27 must not read as 15 short.
+SEASONAL_TARGET, STANDARD_TARGET, LANDSCAPING_TARGET = 57, 42, 27
+
+# The CRM has no vertical column. A landscaping client is one whose name or
+# CRM services mention lawn / mowing / landscape / grounds / turf work. HVAC and
+# cleaning clients mention none of these (checked against the live roster
+# 2026-12-07), so they stay on 42.
+_LANDSCAPING_RE = re.compile(
+    r"\b(lawn|lawns|mow|mowing|mowed|landscap\w*|landcare|grounds|turf|grass)\b", re.I)
 
 # Floors for rule 11. The fleet has been 1,700-1,900 Smartlead accounts and
 # ~1,700-1,800 Zapmail mailboxes all year; anything near a single API page is a
@@ -151,12 +161,56 @@ def client_tag_of(account: dict) -> str | None:
     return None
 
 
+def is_landscaping(tag: str, crm_row: dict | None) -> bool:
+    text = [str(tag or "")]
+    if crm_row:
+        text.append(str(crm_row.get("name") or ""))
+        sv = crm_row.get("services")
+        text += [str(x) for x in sv] if isinstance(sv, list) else [str(sv or "")]
+    return bool(_LANDSCAPING_RE.search(" ".join(text)))
+
+
 def target_for(tag: str, crm_row: dict | None) -> int:
-    """57 for a seasonal client, else 42."""
+    """57 for a seasonal client, 27 for landscaping, else 42.
+
+    Seasonal wins: GM and Kinsley are landscapers on the 57-inbox snow plan."""
     names = {_words(tag)}
     if crm_row and crm_row.get("name"):
         names.add(_words(crm_row["name"]))
-    return SEASONAL_TARGET if names & SEASONAL_CLIENTS else STANDARD_TARGET
+    if names & SEASONAL_CLIENTS:
+        return SEASONAL_TARGET
+    return LANDSCAPING_TARGET if is_landscaping(tag, crm_row) else STANDARD_TARGET
+
+
+def counts_toward_target(email: str, pending_removal=()) -> bool:
+    """Does this inbox count toward the client's sending target?
+
+    Not the contact@ cold-calling inbox: it carries the client tag but never
+    sends email (contact-inboxes-never-on-campaigns). And not a mailbox already
+    cancelled at Zapmail and waiting for its billing date: on 2026-12-07
+    Greenblock read 40 while 12 of those were cut domains kept only so their
+    positive threads stay answerable."""
+    e = (email or "").strip().lower()
+    return not is_warmup_exempt_mailbox(e) and e not in pending_removal
+
+
+_GROUP_SUFFIX_RE = re.compile(r"\s+group\s+[a-z0-9]{1,2}\s*$", re.I)
+
+
+def client_bucket(tag: str) -> str:
+    """"PC Landscape Services Group A" and "PC Landscape Services" are one client."""
+    return _GROUP_SUFFIX_RE.sub("", tag or "").strip()
+
+
+def pending_removal_emails() -> set:
+    """Mailboxes cancelled at Zapmail and not yet removed (the watcher's registry).
+    Empty on a failed read, which over-counts rather than hiding inboxes."""
+    try:
+        import zapmail_removals as zr
+        return {e.lower() for e, v in (zr._registry() or {}).items()
+                if not (v or {}).get("removed_date")}
+    except Exception:
+        return set()
 
 
 def _words(n) -> str:
@@ -209,10 +263,15 @@ def _mailbox_count(snapshot, domain) -> int:
 
 
 def rule_1_client_counts(s) -> Result:
-    name = "every active client holds exactly 42 inboxes (57 seasonal)"
+    name = "every active client holds exactly 42 inboxes (27 landscaping, 57 seasonal)"
     if not s.get("accounts") or not s.get("crm"):
         return Result(1, name, SKIP, "needs Smartlead accounts and the CRM roster")
-    by_tag = Counter(t for t in (client_tag_of(a) for a in s["accounts"]) if t)
+    pending = s.get("pending_removal") or set()
+    by_tag = Counter()
+    for a in s["accounts"]:
+        t = client_tag_of(a)
+        if t and counts_toward_target(a.get("from_email"), pending):
+            by_tag[client_bucket(t)] += 1
     crm_by_name = {c["name"]: c for c in s["crm"] if c.get("name")}
     bad = []
     for tag, n in sorted(by_tag.items()):
@@ -689,6 +748,8 @@ def collect(want_campaigns: bool = True) -> dict:
             Counter(e.split("@")[-1].lower() for e in snap["zm_mailboxes"]))
     except Exception as e:
         snap["errors"]["zapmail"] = str(e)
+
+    snap["pending_removal"] = pending_removal_emails()
 
     try:
         import infra_lifecycle as il
