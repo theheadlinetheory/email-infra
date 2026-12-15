@@ -2,8 +2,8 @@
 
 The reps log into every client's contact@<brand>.info Gmail from the "Gmail
 Logins" table at the bottom of that doc (email | password). Until 2026-12-02
-someone typed each row by hand after the inbox went live; now
-`cold_call_inbox.log_live_to_sop()` calls `append_login()` once an order is live.
+someone typed each row by hand; now `cold_call_inbox.log_active_to_sop()` calls
+`append_login()` as soon as the mailbox is ACTIVE in Zapmail.
 
 Idempotent: an address already in the table is left alone (its password too).
 If the doc ever loses the table, the login is written as a plain line at the

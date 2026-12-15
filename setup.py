@@ -661,8 +661,17 @@ def sl_gql(query, variables=None):
         body = {"query": query}
         if variables:
             body["variables"] = variables
-        r = requests.post(SMARTLEAD_GQL, headers=sl_internal_headers(), json=body, timeout=30)
-        return r.json()
+        # fe-gql has answered every request with a 503 HTML page since 2026-10-29,
+        # and SMARTLEAD_GQL can still point at it: try the other host before failing.
+        import health_smartlead as _hsl
+        hosts = list(dict.fromkeys((SMARTLEAD_GQL.strip(),) + _hsl.GQL_HOSTS))
+        for i, url in enumerate(hosts):
+            r = requests.post(url, headers=sl_internal_headers(), json=body, timeout=30)
+            try:
+                return r.json()
+            except ValueError:
+                if i == len(hosts) - 1:
+                    raise
     return _api_retry(_call)
 
 def sl_get_all_tags():

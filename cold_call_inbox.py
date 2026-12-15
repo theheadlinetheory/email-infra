@@ -412,35 +412,54 @@ def advance_all(io=None, clock=time.monotonic) -> dict:
     return {"ok": True, "pending": len(todo), "advanced": results, "skipped": skipped}
 
 
-def _zapmail_password(mailbox_id: str) -> str | None:
+def _zapmail_login(mailbox_id: str) -> dict:
     """Zapmail's single-mailbox read is the one place the password comes back."""
     r = S.zm_get(f"/v2/mailboxes?id={mailbox_id}") or {}
-    return (((r.get("data") or {}).get("mailbox")) or {}).get("password") or None
+    m = ((r.get("data") or {}).get("mailbox")) or {}
+    return {"status": m.get("status"), "password": m.get("password") or None}
 
 
-def log_live_to_sop(orders=None, password_for=None, append=None, save=None) -> dict:
-    """Standing onboarding step (Tim, 2026-12-02): once a contact@ order is live,
-    write its login into the Client SDR Tech Setup SOP's Gmail Logins table,
-    where the reps look. Runs on every advance pass; each order is written once
-    (`sop_logged_at`), and an address already in the doc is left as it is."""
+def log_active_to_sop(orders=None, login_for=None, append=None, save=None) -> dict:
+    """Standing onboarding step (Tim, 2026-12-02): write each contact@ login into
+    the Client SDR Tech Setup SOP's Gmail Logins table, where the reps look.
+
+    Goes by the mailbox being ACTIVE in Zapmail, never by the order being live:
+    a rep can log in from that moment, while SmartLead tagging, warm-up and the
+    logo can hold an order back for days (High Southern and Valley, 2026-12-14,
+    were never written because `tag` kept failing). Runs on every advance pass;
+    each order is written once (`sop_logged_at`), and an address already in the
+    doc is left as it is."""
     import datetime as _dt
     import tech_setup_sop as sop
     orders = bi._orders() if orders is None else orders
-    password_for = password_for or _zapmail_password
+    login_for = login_for or _zapmail_login
     append = append or sop.append_login
     todo = [o for o in orders
             if str(o.get("purpose") or "").startswith(PURPOSE)
-            and o.get("status") == "live" and not o.get("sop_logged_at")]
-    done, errors = [], []
+            and not o.get("sop_logged_at")]
+    done, waiting, errors = [], [], []
     for o in todo:
         try:
-            for m in bp._all_mailboxes(o, o.get("journal") or {}):
+            mailboxes = bp._all_mailboxes(o, o.get("journal") or {})
+            if not mailboxes and o.get("status") != "live":
+                waiting.append(o.get("id"))              # not created yet
+                continue
+            logins = []
+            for m in mailboxes:
                 email = str(m.get("email") or "").lower()
                 if not email or email.startswith("@") or not m.get("id"):
                     raise RuntimeError(f"no mailbox email/id journaled ({email or '?'})")
-                pw = password_for(m["id"])
-                if not pw:
+                login = login_for(m["id"])
+                if login.get("status") != "ACTIVE" and o.get("status") != "live":
+                    logins = None                        # Zapmail is still making it
+                    break
+                if not login.get("password"):
                     raise RuntimeError(f"Zapmail returned no password for {email}")
+                logins.append((email, login["password"]))
+            if logins is None:
+                waiting.append(o.get("id"))
+                continue
+            for email, pw in logins:
                 res = append(email, pw)
                 if not res.get("ok"):
                     raise RuntimeError(res.get("error") or "append failed")
@@ -451,9 +470,10 @@ def log_live_to_sop(orders=None, password_for=None, append=None, save=None) -> d
         except Exception as e:                       # noqa: BLE001 — retried next pass
             o["sop_error"] = str(e)[:200]
             errors.append({"order_id": o.get("id"), "error": o["sop_error"]})
-    if todo:
+    if len(waiting) < len(todo):
         (save or bi._save_orders)(orders)
-    return {"ran": True, "pending": len(todo), "logged": done, "errors": errors}
+    return {"ran": True, "pending": len(todo), "logged": done, "waiting": waiting,
+            "errors": errors}
 
 
 def enforce_warmup_off(list_accounts=None, disable=None, state=None, now=None,

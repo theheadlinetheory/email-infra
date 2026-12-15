@@ -68,27 +68,63 @@ def _order(oid, status="live", purpose=cci.PURPOSE, **extra):
             **extra}
 
 
-def test_logs_only_live_unlogged_orders_once():
+def _active(mid):
+    return {"status": "ACTIVE", "password": "pw-" + mid}
+
+
+def test_logs_each_active_mailbox_once_even_when_the_order_is_stuck():
+    # 2 is High Southern: mailbox works, order held up at SmartLead tagging.
     orders = [_order(1), _order(2, status="provisioning"), _order(3, sop_logged_at="x"),
-              _order(4, purpose=cci.PURPOSE + "_local")]
+              _order(4, purpose=cci.PURPOSE + "_local"), _order(5, purpose="campaign")]
     calls = []
-    res = cci.log_live_to_sop(orders, password_for=lambda mid: "pw-" + mid,
-                              append=lambda e, p: calls.append((e, p)) or {"ok": True},
-                              save=lambda o: None)
-    assert calls == [("contact@c1.info", "pw-z1"), ("contact@c4.info", "pw-z4")]
-    assert orders[0]["sop_logged_at"] and orders[3]["sop_logged_at"]
-    assert "sop_logged_at" not in orders[1]
-    again = cci.log_live_to_sop(orders, password_for=lambda m: "x",
-                                append=lambda e, p: calls.append(e) or {"ok": True},
-                                save=lambda o: None)
-    assert again["pending"] == 0 and len(calls) == 2
+    append = lambda e, p: calls.append((e, p)) or {"ok": True}
+    cci.log_active_to_sop(orders, login_for=_active, append=append, save=lambda o: None)
+    assert calls == [("contact@c1.info", "pw-z1"), ("contact@c2.info", "pw-z2"),
+                     ("contact@c4.info", "pw-z4")]
+    assert all(orders[i]["sop_logged_at"] for i in (0, 1, 3))
+    again = cci.log_active_to_sop(orders, login_for=_active, append=append, save=lambda o: None)
+    assert again["pending"] == 0 and len(calls) == 3
+
+
+def test_waits_quietly_while_zapmail_is_still_making_the_mailbox():
+    unmade = _order(2, status="provisioning")
+    unmade["journal"]["domains"]["c2.info"]["mailboxes"] = []
+    orders = [_order(1, status="provisioning"), unmade]
+    calls, saves = [], []
+    res = cci.log_active_to_sop(
+        orders, login_for=lambda m: {"status": "IN_PROGRESS", "password": "early"},
+        append=lambda e, p: calls.append(e) or {"ok": True}, save=saves.append)
+    assert res["waiting"] == [1, 2] and not res["errors"]
+    assert calls == [] and saves == []
+    assert not any("sop_logged_at" in o or "sop_error" in o for o in orders)
 
 
 def test_failure_is_recorded_and_retried():
     orders = [_order(1)]
-    res = cci.log_live_to_sop(orders, password_for=lambda m: None,
-                              append=lambda e, p: {"ok": True}, save=lambda o: None)
+    ok = lambda e, p: {"ok": True}
+    res = cci.log_active_to_sop(orders, login_for=lambda m: {"status": "ACTIVE", "password": None},
+                                append=ok, save=lambda o: None)
     assert res["errors"] and "sop_logged_at" not in orders[0] and orders[0]["sop_error"]
-    cci.log_live_to_sop(orders, password_for=lambda m: "pw",
-                        append=lambda e, p: {"ok": True}, save=lambda o: None)
+    cci.log_active_to_sop(orders, login_for=_active, append=ok, save=lambda o: None)
     assert orders[0]["sop_logged_at"] and "sop_error" not in orders[0]
+
+
+def test_tag_reads_survive_a_dead_graphql_host(monkeypatch):
+    import setup as S
+    asked = []
+
+    def post(url, **kw):
+        asked.append(url)
+        dead = "fe-gql" in url
+
+        def body():
+            if dead:
+                raise ValueError("Expecting value: line 1 column 1 (char 0)")
+            return {"data": {"tags": [{"id": 1, "name": "Zapmail"}]}}
+        return type("R", (), {"json": staticmethod(body)})()
+
+    monkeypatch.setattr(S, "SMARTLEAD_GQL", "https://fe-gql.smartlead.ai/v1/graphql")
+    monkeypatch.setattr(S, "sl_internal_headers", lambda: {})
+    monkeypatch.setattr(S.requests, "post", post)
+    assert "Zapmail" in S.sl_get_all_tags()
+    assert len(asked) == 2 and "//gql." in asked[1]

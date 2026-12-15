@@ -1398,7 +1398,14 @@ def cold_call_inbox_advance_route():
     store._CACHE_WRITE_ENABLED = True
     try:
         import cold_call_inbox as cci
+        # First, so a slow provisioning pass can never time out before the reps
+        # get their login.
+        try:
+            sop_res = cci.log_active_to_sop()
+        except Exception as e:                       # noqa: BLE001 — never blocks provisioning
+            sop_res = {"ran": False, "error": str(e)[:200]}
         res = cci.advance_all()
+        res["tech_setup_sop"] = sop_res
         try:
             res["warmup_off"] = cci.enforce_warmup_off()
         except Exception as e:                       # noqa: BLE001 — never blocks provisioning
@@ -1407,10 +1414,6 @@ def cold_call_inbox_advance_route():
             res["off_campaigns"] = cci.enforce_off_campaigns()
         except Exception as e:                       # noqa: BLE001 — never blocks provisioning
             res["off_campaigns"] = {"ran": False, "error": str(e)[:200]}
-        try:
-            res["tech_setup_sop"] = cci.log_live_to_sop()
-        except Exception as e:                       # noqa: BLE001 — never blocks provisioning
-            res["tech_setup_sop"] = {"ran": False, "error": str(e)[:200]}
         return _cors(jsonify(res))
     except Exception as e:
         import traceback
