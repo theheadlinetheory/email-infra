@@ -76,10 +76,13 @@ class RuleOne(unittest.TestCase):
         self.assertEqual(ci.target_for("Airlast", hvac), 42)
         clean = client("Westside Cleaners LLC", services=["Commercial janitorial cleaning",
                                                           "Professional window washing"])
-        self.assertEqual(ci.target_for("Westside Cleaners LLC", clean), 42)
+        # Tim 2026-12-09: Westside (cleaning) is on 27 too, by explicit list.
+        self.assertEqual(ci.target_for("Westside Cleaners LLC", clean), 27)
+        self.assertEqual(ci.target_for("Advanced Heating and Air", None), 42)
 
-    def test_seasonal_beats_landscaping(self):
-        self.assertEqual(ci.target_for("Gm Landscaping & Design", None), 57)
+    def test_snow_landscaper_is_27_not_57(self):
+        # Tim 2026-12-09: landscaping AND snow removal clients show 27.
+        self.assertEqual(ci.target_for("Gm Landscaping & Design", None), 27)
 
     def test_contact_inbox_and_pending_removal_do_not_count(self):
         # 27 sending + contact@ + 12 cancelled-awaiting-removal = 40 in Smartlead.
@@ -247,12 +250,11 @@ class RegressionsFromTheFirstLiveRun(unittest.TestCase):
                   "Mary & Brite's Christmas Lights Installation"):
             self.assertEqual(ci.target_for(n, None), 57, n)
 
-    def test_snow_clients_carry_no_seasonal_word(self):
-        # Nothing in the name or the CRM services says snow, so they can only
-        # come from the explicit list.
+    def test_snow_clients_are_on_27(self):
+        # Peak carries no landscaping word, so it comes from TWENTY_SEVEN_CLIENTS.
         for name in ("Kinsley Landscape Ltd.", "Peak Services Colorado, Inc.",
                      "Gm Landscaping & Design"):
-            self.assertEqual(ci.target_for(name, None), 57, name)
+            self.assertEqual(ci.target_for(name, None), 27, name)
 
     def test_a_free_account_needs_all_three_conditions(self):
         free = {"billing_model": "retainer", "monthly_retainer": None,

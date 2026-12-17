@@ -118,15 +118,14 @@ _DATE_TAG_RE = re.compile(r"^\d{1,2}/\d{1,2}/\d{2,4}$")
 # Clients on 57 inboxes because their vertical has a short, hard season.
 # This is a LIST, not a word match, for two reasons. Substring matching reads
 # "Lightning Lawn Care" as holiday lighting — it is a mowing client on 42.
-# And snow clients (Kinsley, Peak, GM) carry no seasonal word in their name or
-# their CRM services at all, so nothing can infer them.
+# (Snow clients were on this list until 2026-12-09; they are on 27 now.)
 #
 # Adding a seasonal client means adding them here. Forgetting is safe rather
 # than silent: rule 1 immediately reports them as 57 where 42 was expected.
 SEASONAL_CLIENTS = {
-    "gm landscaping design",              # snow removal
-    "kinsley landscape ltd",              # snow removal
-    "peak services colorado inc",         # snow removal
+    # Snow clients (GM, Kinsley, Peak) LEFT this list 2026-12-09. Tim: "All the
+    # landscaping clients, landscaping and snow removal clients, should show 27."
+    # Only holiday lighting keeps the 57-inbox season.
     # Same client, two spellings again: "LightDMV" is the Smartlead tag and
     # "Light Dmv" is the CRM name. With only the tag listed, any caller that
     # reached target_for with the CRM spelling got 42 for a 57-inbox client.
@@ -170,15 +169,25 @@ def is_landscaping(tag: str, crm_row: dict | None) -> bool:
     return bool(_LANDSCAPING_RE.search(" ".join(text)))
 
 
-def target_for(tag: str, crm_row: dict | None) -> int:
-    """57 for a seasonal client, 27 for landscaping, else 42.
+# Clients on the 27-inbox plan that the landscaping word match can't see.
+# Peak's name and services carry no landscaping word (snow removal), and
+# Westside is commercial cleaning that Tim put on 27 on 2026-12-09.
+TWENTY_SEVEN_CLIENTS = {
+    "peak services colorado inc",         # snow removal
+    "westside cleaners llc",              # commercial cleaning, Tim 2026-12-09
+}
 
-    Seasonal wins: GM and Kinsley are landscapers on the 57-inbox snow plan."""
+
+def target_for(tag: str, crm_row: dict | None) -> int:
+    """57 for a seasonal (holiday lighting) client, 27 for landscaping, snow and
+    the TWENTY_SEVEN_CLIENTS list, else 42."""
     names = {_words(tag)}
     if crm_row and crm_row.get("name"):
         names.add(_words(crm_row["name"]))
     if names & SEASONAL_CLIENTS:
         return SEASONAL_TARGET
+    if names & TWENTY_SEVEN_CLIENTS:
+        return LANDSCAPING_TARGET
     return LANDSCAPING_TARGET if is_landscaping(tag, crm_row) else STANDARD_TARGET
 
 
